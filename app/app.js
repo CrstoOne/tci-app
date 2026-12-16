@@ -159,12 +159,21 @@ function liveApi() {
       ok(r);
       if (!r.data.session) throw new Error('Registrierung braucht noch eine Bestätigung per Mail. Bitte beim Admin melden.');
     },
-    async changePassword(password) { ok(await sb.auth.updateUser({ password })); },
+    async changePassword(password) {
+      ok(await sb.auth.updateUser({ password }));
+      await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
+    },
     async resetPassword(userId) {
       const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: userId } });
       if (error) throw new Error(error.message); return data.password;
     },
-    async profiles() { return ok(await sb.from('profiles').select('*').order('name')); },
+    async profiles() {
+      const ps = ok(await sb.from('profiles').select('*').order('name'));
+      // E-Mails liegen geschützt in profile_emails (nur Admin und man selbst dürfen sie lesen)
+      const { data: em } = await sb.from('profile_emails').select('id,email');
+      const byId = Object.fromEntries((em || []).map((e) => [e.id, e.email]));
+      return ps.map((p) => ({ ...p, email: byId[p.id] || p.email }));
+    },
     async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
     async roster(team) {
       const rows = ok(await sb.from('roster').select('*').eq('team', team).order('season', { ascending: false }).order('rank'));
@@ -573,7 +582,7 @@ function viewMe() {
   return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
     <button class="btn" data-savename>Name speichern</button>
     <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
-    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
+    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
       ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
@@ -590,10 +599,14 @@ function viewLogin(mode = 'login') {
     <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
       ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
       <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
-      <label>Passwort<input id="lp" type="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}" ${reg ? 'placeholder="mindestens 6 Zeichen"' : ''}></label>
+      <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
     <p class="muted small">${reg ? 'Schon registriert? <a href="#" data-loginmode="login">Anmelden</a><br>Neue Nutzer schaltet der Admin frei.'
       : 'Neu hier? <a href="#" data-loginmode="register">Registrieren</a><br>Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
+}
+function viewForcePw() {
+  return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
+    <form id="forcePwForm"><label>Neues Passwort<input id="fp" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn fill">Speichern</button></form>`);
 }
 function viewPending() {
   return card('Fast geschafft', '<p>Dein Zugang muss noch vom Admin freigeschaltet werden. Du bekommst Bescheid, sobald es losgehen kann.</p><button class="btn" data-logout>Abmelden</button>');
@@ -694,6 +707,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }
     if (f.id === 'registerForm') { await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }
+    if (f.id === 'forcePwForm') { await S.api.changePassword($('#fp').value); toast('Passwort gespeichert'); location.reload(); }
     if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; toast('Passwort geändert'); }
   } catch (err) { toast('Fehler: ' + err.message); }
 });
@@ -733,6 +747,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   S.me = await S.api.session();
   if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
   if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
+  if (S.me.must_change_pw) { document.body.classList.add('nologin'); $('#view').innerHTML = viewForcePw(); $('#fp')?.focus(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
   await render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

@@ -285,3 +285,30 @@ begin
 end $$;
 revoke all on function public.sync_roster() from public, anon, authenticated;
 select cron.schedule('sync-roster', '30 6 * * *', $$select public.sync_roster()$$);
+
+-- ---------- Spielberichte (Einzel/Doppel mit Spielern), nur für Mitglieder ----------
+create table public.match_reports (
+  meeting_id text primary key,
+  team text not null,
+  home text not null,
+  guest text not null,
+  date text,
+  result text,
+  source_url text,
+  report jsonb not null,
+  fetched_at timestamptz not null default now()
+);
+alter table public.match_reports enable row level security;
+create policy "Spielberichte lesen" on public.match_reports for select using (public.is_member());
+
+create or replace function public.sync_reports() returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := (select decrypted_secret from vault.decrypted_secrets where name = 'push_secret');
+begin
+  perform net.http_post(url := 'https://syrvjqcovapokaslhubo.supabase.co/functions/v1/sync-reports',
+    headers := jsonb_build_object('Content-Type','application/json','x-push-secret',k),
+    body := '{}'::jsonb, timeout_milliseconds := 60000);
+end $$;
+revoke all on function public.sync_reports() from public, anon, authenticated;
+-- 3x täglich kurz nach dem Tabellen-Abruf (8/12/18 Uhr)
+select cron.schedule('sync-reports', '20 7,11,17 * * *', $$select public.sync_reports()$$);

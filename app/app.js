@@ -95,6 +95,7 @@ function demoApi() {
     },
     async deleteMessage(id) { db.messages = db.messages.filter((m) => m.id !== id); save(); fire(); },
     async lineups(team) { return db.lineups.filter((l) => l.team === team); },
+    async report(id, m) { return demoReport(m); },
     async saveLineup(l) {
       db.lineups = db.lineups.filter((x) => !(x.team === l.team && x.match_date === l.match_date));
       db.lineups.push({ ...l, updated_by: me }); save(); fire();
@@ -175,6 +176,7 @@ function liveApi() {
     async send(team, body, announcement) { ok(await sb.from('messages').insert({ team, body, announcement, profile_id: meId })); },
     async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
     async lineups(team) { return ok(await sb.from('lineups').select('*').eq('team', team)); },
+    async report(id) { return ok(await sb.from('match_reports').select('*').eq('meeting_id', id).maybeSingle())?.report || null; },
     async saveLineup(l) { ok(await sb.from('lineups').upsert({ ...l, updated_by: meId, updated_at: new Date().toISOString() }, { onConflict: 'team,match_date' })); },
     onChange(f) { listeners.push(f); },
     async enablePush() {
@@ -415,8 +417,59 @@ function matchRow(m) {
   return `<div class="match"><div class="when">${fmt(parseDate(m.date))}</div>
     <div class="teams"><div class="${c(m.home)}"><span class="ha">H</span>${esc(m.home)}</div><div class="${c(m.guest)}"><span class="ha">G</span>${esc(m.guest)}</div></div>
     <div class="score">${o ? `<span class="badge ${ours ? o.cls : ''}">${esc(m.result)}</span>${lbl}` : '<span class="badge open">offen</span>'}
-    ${m.report && o ? `<a href="${esc(m.report)}" target="_blank" rel="noopener">Spielbericht</a>` : ''}</div></div>`;
+    ${m.report && o ? `<button class="replink" data-report="${esc(m.report)}">Spielbericht</button>` : ''}</div></div>`;
 }
+
+// ---------- Spielbericht als Blatt in der App ----------
+function demoReport(m) {
+  const n = ['Muster, Max', 'Beispiel, Ben', 'Probe, Paul', 'Test, Tom', 'Demo, Dirk', 'Platz, Peter', 'Netz, Nico', 'Ball, Bernd', 'Satz, Sven', 'Linie, Lars', 'Punkt, Philipp', 'Spiel, Stefan'];
+  const [a, b] = (m.result || '6:3').split(':').map(Number);
+  const games = [];
+  for (let i = 0; i < 9; i++) {
+    const homeWins = i < a; const kind = i < 6 ? 'Einzel' : 'Doppel';
+    const p = (k) => (kind === 'Einzel' ? [{ name: n[(i + k) % 12], lk: (14 + ((i * 3 + k) % 9)) + ',' + i }] : [{ name: n[(i * 2 + k) % 12], lk: null }, { name: n[(i * 2 + k + 5) % 12], lk: null }]);
+    games.push({ kind, no: kind === 'Einzel' ? i + 1 : i - 5, home: p(0), guest: p(6), sets: homeWins ? ['6:3', '7:5'] : ['4:6', '6:2', '8:10'], matches: homeWins ? '1:0' : '0:1' });
+  }
+  return { demo: true, games, totals: { Gesamt: { matches: m.result, sets: m.sets, games: m.games } } };
+}
+async function openReport(url) {
+  const m = allMatches().find((x) => x.report === url);
+  if (!m) return;
+  const id = new URL(url).searchParams.get('meeting');
+  showSheet(`<div class="rep-head"><div class="rep-teams"><span class="${CLUB.test(m.home) ? 'tci' : ''}">${esc(m.home)}</span><b class="rep-score">${esc(m.result)}</b><span class="${CLUB.test(m.guest) ? 'tci' : ''}">${esc(m.guest)}</span></div>
+    <div class="muted small">${fmt(parseDate(m.date))}</div></div><div id="repBody"><div class="sk"><i></i><i></i></div><div class="sk"><i></i><i></i><i></i></div></div>`);
+  let rep = null;
+  try { rep = await S.api.report(id, m); } catch (e) { /* offline */ }
+  const body = $('#repBody'); if (!body) return;
+  if (!rep) { body.innerHTML = `<p class="muted">Der Spielbericht ist noch nicht geladen. Er wird 3x täglich von nuLiga geholt.</p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Auf nuLiga ansehen</a>`; return; }
+  const names = (ps) => ps.map((p) => `<span>${esc(p.name.replace(/^(.+), (.+)$/, '$2 $1'))}${p.lk ? ` <em>LK ${esc(p.lk)}</em>` : ''}</span>`).join('');
+  const block = (kind) => {
+    const gs = rep.games.filter((g) => g.kind === kind); if (!gs.length) return '';
+    const t = rep.totals?.[kind];
+    return `<h3 class="rep-kind">${kind}${t ? `<span>${esc(t.matches)}</span>` : ''}</h3>` + gs.map((g) => {
+      const hw = g.matches === '1:0';
+      const sets = g.sets.map((x) => { const [h, a] = x.split(':').map(Number); return `<i class="${h > a ? 'h' : 'g'}">${esc(x)}</i>`; }).join('');
+      return `<div class="rep-game"><div class="rep-no">${g.no}</div>
+        <div class="rep-side ${hw ? 'won' : ''} ${CLUB.test(m.home) ? 'tci' : ''}">${names(g.home)}</div>
+        <div class="rep-sets">${sets}</div>
+        <div class="rep-side r ${!hw ? 'won' : ''} ${CLUB.test(m.guest) ? 'tci' : ''}">${names(g.guest)}</div></div>`;
+    }).join('');
+  };
+  const tot = rep.totals?.Gesamt;
+  body.innerHTML = block('Einzel') + block('Doppel') +
+    (tot ? `<div class="rep-tot"><div><b>${esc(tot.matches || m.result)}</b>Matches</div><div><b>${esc(tot.sets || m.sets || '')}</b>Sätze</div><div><b>${esc(tot.games || m.games || '')}</b>Spiele</div></div>` : '') +
+    (rep.demo ? '<p class="muted small">Demo: erfundene Namen. In der echten App stehen hier die Spieler aus nuLiga.</p>' : '') +
+    `<a class="rep-src" href="${esc(url)}" target="_blank" rel="noopener">Quelle: nuLiga</a>`;
+}
+function allMatches() { return Object.values(S.data?.teams || {}).flatMap((t) => (t.groups || []).flatMap((g) => g.matches || [])); }
+function showSheet(html) {
+  closeSheet();
+  const el = document.createElement('div'); el.id = 'sheet';
+  el.innerHTML = `<div class="sheet-bg" data-closesheet></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grab"></div><button class="sheet-x" data-closesheet aria-label="Schließen">✕</button>${html}</div>`;
+  document.body.appendChild(el); document.body.classList.add('sheet-open');
+  requestAnimationFrame(() => el.classList.add('in'));
+}
+function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.body.classList.remove('sheet-open'); }
 
 async function viewChat() {
   const msgs = await S.api.messages(S.team);
@@ -527,7 +580,7 @@ function viewPending() {
 // Ereignisse
 // ------------------------------------------------------------------
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest('button, [data-hint], [data-loginmode]'); if (!b) return;
+  const b = e.target.closest('button, [data-hint], [data-loginmode], [data-closesheet]'); if (!b) return;
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
@@ -563,6 +616,8 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
+    if (d.report) { buzz(6); return openReport(d.report); }
+    if ('closesheet' in d) return closeSheet();
     if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); $('#le')?.focus(); return; }
     if (d.resetpw) {
       if (!confirm('Neues vorläufiges Passwort für ' + d.resetname + ' erzeugen?')) return;
@@ -666,3 +721,4 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   }
 })();
 }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });

@@ -131,6 +131,11 @@ function liveApi() {
     async signIn(email, name) {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split('#')[0], data: { name } } }));
     },
+    async verify(email, code) {
+      let r = await sb.auth.verifyOtp({ email, token: code, type: 'email' });
+      if (r.error) r = await sb.auth.verifyOtp({ email, token: code, type: 'signup' });
+      ok(r);
+    },
     async signOut() { await sb.auth.signOut(); location.reload(); },
     async profiles() { return ok(await sb.from('profiles').select('*').order('name')); },
     async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
@@ -487,10 +492,13 @@ function viewMe() {
 
 function viewLogin(sent) {
   return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim"><h2>Anmelden</h2>
-    ${sent ? `<p>Wir haben dir einen Anmelde-Link an <b>${esc(sent)}</b> geschickt. Öffne die E-Mail auf diesem Handy und tippe auf den Link.</p>`
-      : `<p class="muted">Ohne Passwort: Du bekommst einen Link per E-Mail. Neue Nutzer schaltet der Admin frei.</p>
+    ${sent ? `<p>Wir haben dir einen <b>6-stelligen Code</b> an <b>${esc(sent)}</b> geschickt. Tippe ihn hier ein:</p>
+      <form id="codeForm"><input id="lc" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" maxlength="8" required placeholder="123456" aria-label="Code aus der E-Mail">
+      <button class="btn fill">Anmelden</button></form>
+      <p class="muted small">Keine Mail? Schau im Spam-Ordner nach. <a href="#" data-relogin>Andere Adresse / neuen Code</a></p>`
+      : `<p class="muted">Ohne Passwort: Du bekommst einen Code per E-Mail. Neue Nutzer schaltet der Admin frei.</p>
       <form id="loginForm"><label>Name<input id="ln" required maxlength="60" autocomplete="name"></label>
-      <label>E-Mail<input id="le" type="email" required autocomplete="email"></label><button class="btn fill">Link anfordern</button></form>`}</section>`;
+      <label>E-Mail<input id="le" type="email" required autocomplete="email"></label><button class="btn fill">Code anfordern</button></form>`}</section>`;
 }
 function viewPending() {
   return card('Fast geschafft', '<p>Dein Zugang muss noch vom Admin freigeschaltet werden. Du bekommst Bescheid, sobald es losgehen kann.</p><button class="btn" data-logout>Abmelden</button>');
@@ -500,7 +508,7 @@ function viewPending() {
 // Ereignisse
 // ------------------------------------------------------------------
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest('button, [data-hint]'); if (!b) return;
+  const b = e.target.closest('button, [data-hint], [data-relogin]'); if (!b) return;
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
@@ -536,6 +544,7 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
+    if ('relogin' in d) { e?.preventDefault?.(); localStorage.removeItem('tci-pending-login'); $('#view').innerHTML = viewLogin(); return; }
     if ('resetdemo' in d) return S.api.resetDemo();
   } catch (err) { toast('Fehler: ' + err.message); }
 });
@@ -578,7 +587,8 @@ document.addEventListener('submit', async (e) => {
       const dt = $('#pd').value; await S.api.createPoll(S.team, $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
       toast('Umfrage gesendet'); return render();
     }
-    if (f.id === 'loginForm') { const email = $('#le').value.trim(); await S.api.signIn(email, $('#ln').value.trim()); $('#view').innerHTML = viewLogin(email); }
+    if (f.id === 'loginForm') { const email = $('#le').value.trim(); await S.api.signIn(email, $('#ln').value.trim()); localStorage.setItem('tci-pending-login', email); $('#view').innerHTML = viewLogin(email); $('#lc')?.focus(); }
+    if (f.id === 'codeForm') { const email = localStorage.getItem('tci-pending-login'); await S.api.verify(email, $('#lc').value.replace(/\D/g, '')); localStorage.removeItem('tci-pending-login'); location.reload(); }
   } catch (err) { toast('Fehler: ' + err.message); }
 });
 
@@ -615,7 +625,8 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   S.api = LIVE ? liveApi() : demoApi();
   S.data = await loadJSON('data.json', 'seed-data');
   S.me = await S.api.session();
-  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
+  if (S.me) localStorage.removeItem('tci-pending-login');
+  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(LIVE ? localStorage.getItem('tci-pending-login') : null); return; }
   if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
   await render();

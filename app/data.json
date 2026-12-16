@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16T20:05:00Z",
+  "updated": "2026-12-16T20:45:49.848Z",
   "source": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/clubTeams?club=33325",
   "teams": {
     "h30": {
@@ -243,7 +243,8 @@
               "games": "66:82",
               "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896453&federation=BAD&championship=B2+S+2026"
             }
-          ]
+          ],
+          "stale": true
         }
       ]
     },

@@ -1,18 +1,21 @@
 // Supabase Edge Function: verschickt Web-Push-Nachrichten an alle Geräte eines Teams.
 // Aufruf kommt aus der Datenbank (Funktion public.notify), geprüft über das Vault-Geheimnis push_secret.
-// Benötigte Secrets (Supabase -> Edge Functions -> Secrets):
-//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (z. B. mailto:deine@adresse.de)
+// Die Push-Schlüssel (VAPID) erzeugt die Funktion beim ersten Aufruf selbst und legt sie im Vault ab.
+// Niemand muss Schlüssel von Hand eintragen.
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 let vapidReady = false;
-function setupVapid() {
+// deno-lint-ignore no-explicit-any
+async function setupVapid(db: any) {
   if (vapidReady) return;
-  webpush.setVapidDetails(
-    Deno.env.get("VAPID_SUBJECT") ?? "mailto:admin@example.com",
-    Deno.env.get("VAPID_PUBLIC_KEY")!,
-    Deno.env.get("VAPID_PRIVATE_KEY")!,
-  );
+  let { data: keys } = await db.rpc("get_vapid_keys");
+  if (!keys?.public_key) {
+    const k = webpush.generateVAPIDKeys();
+    await db.rpc("store_vapid_keys", { pub: k.publicKey, priv: k.privateKey });
+    ({ data: keys } = await db.rpc("get_vapid_keys"));
+  }
+  webpush.setVapidDetails("mailto:tci-app@users.noreply.github.com", keys.public_key, keys.private_key);
   vapidReady = true;
 }
 
@@ -24,7 +27,7 @@ Deno.serve(async (req) => {
   const { data: ok } = await db.rpc("check_push_secret", { s: secret });
   if (!secret || ok !== true) return new Response("forbidden", { status: 403 });
 
-  setupVapid();
+  await setupVapid(db);
   const { team, title, body, url } = await req.json();
 
   // Alle freigeschalteten Nutzer des Teams (team "alle" = jeder)

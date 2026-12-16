@@ -248,3 +248,40 @@ grant execute on function public.has_right(text), public.is_admin(), public.is_m
 -- pg_net gehört in das Schema "extensions"
 drop extension if exists pg_net;
 create extension pg_net schema extensions;
+-- Push-Schlüssel (VAPID) automatisch im Vault statt von Hand
+create or replace function public.store_vapid_keys(pub text, priv text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from vault.secrets where name = 'vapid_private_key') then return; end if;
+  perform vault.create_secret(priv, 'vapid_private_key', 'Web-Push privater Schlüssel');
+  insert into settings values ('vapid_public_key', pub) on conflict (key) do update set value = excluded.value;
+end $$;
+create or replace function public.get_vapid_keys() returns json
+language sql security definer set search_path = public as $$
+  select json_build_object(
+    'public_key', (select value from settings where key = 'vapid_public_key'),
+    'private_key', (select decrypted_secret from vault.decrypted_secrets where name = 'vapid_private_key'));
+$$;
+revoke all on function public.store_vapid_keys(text, text) from public, anon, authenticated;
+revoke all on function public.get_vapid_keys() from public, anon, authenticated;
+grant execute on function public.store_vapid_keys(text, text), public.get_vapid_keys() to service_role;
+
+-- Öffentlicher Push-Schlüssel für die App (nur angemeldete Nutzer)
+create or replace function public.vapid_public_key() returns text
+language sql stable security definer set search_path = public as $$
+  select value from settings where key = 'vapid_public_key';
+$$;
+revoke all on function public.vapid_public_key() from public, anon;
+grant execute on function public.vapid_public_key() to authenticated;
+
+-- Kader täglich um 7:30 Uhr (6:30 UTC) von nuLiga holen
+create or replace function public.sync_roster() returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := (select decrypted_secret from vault.decrypted_secrets where name = 'push_secret');
+begin
+  perform net.http_post(url := 'https://syrvjqcovapokaslhubo.supabase.co/functions/v1/sync-roster',
+    headers := jsonb_build_object('Content-Type','application/json','x-push-secret',k),
+    body := '{}'::jsonb, timeout_milliseconds := 30000);
+end $$;
+revoke all on function public.sync_roster() from public, anon, authenticated;
+select cron.schedule('sync-roster', '30 6 * * *', $$select public.sync_roster()$$);

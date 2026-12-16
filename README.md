@@ -26,26 +26,19 @@ Spielernamen landen bewusst nicht im öffentlichen Teil, sondern nur in Supabase
 
 ## Einrichtung (einmalig, ca. 45 Minuten)
 
-### 1. Supabase (Datenbank, Login, Push)
-1. Kostenlosen Account auf https://supabase.com anlegen, neues Projekt erstellen (Region Frankfurt).
-2. **SQL Editor** öffnen, Inhalt von `supabase/schema.sql` einfügen, **Run**.
-3. Push-Schlüssel erzeugen (einmalig am Mac im Terminal): `npx web-push generate-vapid-keys`
-4. **Edge Functions → Deploy new function** „send-push“, Inhalt von `supabase/functions/send-push/index.ts`.
-   Unter **Edge Functions → Secrets**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto:deine-Adresse).
-5. Im SQL Editor die Push-Verbindung eintragen (Werte aus Project Settings → API):
-   ```sql
-   insert into settings values
-     ('push_function_url', 'https://DEINPROJEKT.supabase.co/functions/v1/send-push'),
-     ('service_role_key', 'DEIN_SERVICE_ROLE_KEY');
-   ```
-6. **Authentication → URL Configuration**: als Site URL die GitHub-Pages-Adresse eintragen (Schritt 2.6).
-7. In `app/config.js` `SUPABASE_URL`, `SUPABASE_ANON_KEY` und `VAPID_PUBLIC_KEY` eintragen.
+### 1. Supabase (Datenbank, Login, Push) – erledigt am 16.12.2026
+- Projekt `syrvjqcovapokaslhubo` (Frankfurt). Schema aus `supabase/schema.sql` ist eingespielt.
+- Edge Functions `send-push` (Push-Nachrichten) und `sync-roster` (Kader von nuLiga, täglich 7:30 Uhr per pg_cron).
+- Push-Schlüssel und das interne Geheimnis erzeugt die Datenbank selbst und legt sie im Vault ab. Niemand muss Schlüssel eintragen.
+- Einzige Handarbeit: **Authentication → URL Configuration**: Site URL `https://crstoone.github.io/tci-app/`,
+  Redirect URL `https://crstoone.github.io/tci-app/**`.
+- Vor dem Einladen der Mannschaft: eigenen Mail-Dienst (SMTP) eintragen, sonst gehen Login-Mails nur an Supabase-Teammitglieder.
 
 ### 2. GitHub (Hosting und nuLiga-Abruf)
 1. Kostenlosen Account auf https://github.com anlegen, Repository „tci-app“ (öffentlich) anlegen.
 2. Alle Dateien aus diesem Ordner hochladen („Add file → Upload files“).
 3. „Add file → Create new file“, Name `.github/workflows/update.yml`, Inhalt von `WORKFLOW-update.yml` einfügen, speichern.
-4. **Settings → Secrets and variables → Actions**: `SUPABASE_URL` und `SUPABASE_SERVICE_KEY` (service_role) anlegen.
+4. (Optional) GitHub-Secrets werden nicht mehr gebraucht, den Kader holt Supabase selbst.
 5. **Settings → Pages → Source: GitHub Actions**.
 6. **Actions → „nuLiga-Daten aktualisieren“ → Run workflow**. Die Adresse der App steht unter Settings → Pages.
 

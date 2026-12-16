@@ -24,5 +24,7 @@ Deno.serve(async (req) => {
   const password = `tci-${digits}-${letters}`;
   const { error } = await admin.auth.admin.updateUserById(user_id, { password });
   if (error) return Response.json({ error: error.message }, { status: 400, headers: cors });
+  // Beim nächsten Login muss der Spieler ein eigenes Passwort festlegen
+  await admin.from("profiles").update({ must_change_pw: true }).eq("id", user_id);
   return Response.json({ password }, { headers: cors });
 });

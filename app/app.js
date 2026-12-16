@@ -159,7 +159,10 @@ function liveApi() {
       ok(r);
       if (!r.data.session) throw new Error('Registrierung braucht noch eine Bestätigung per Mail. Bitte beim Admin melden.');
     },
-    async changePassword(password) { ok(await sb.auth.updateUser({ password })); },
+    async changePassword(password) {
+      ok(await sb.auth.updateUser({ password }));
+      await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
+    },
     async resetPassword(userId) {
       const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: userId } });
       if (error) throw new Error(error.message); return data.password;
@@ -601,6 +604,10 @@ function viewLogin(mode = 'login') {
     <p class="muted small">${reg ? 'Schon registriert? <a href="#" data-loginmode="login">Anmelden</a><br>Neue Nutzer schaltet der Admin frei.'
       : 'Neu hier? <a href="#" data-loginmode="register">Registrieren</a><br>Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
 }
+function viewForcePw() {
+  return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
+    <form id="forcePwForm"><label>Neues Passwort<input id="fp" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn fill">Speichern</button></form>`);
+}
 function viewPending() {
   return card('Fast geschafft', '<p>Dein Zugang muss noch vom Admin freigeschaltet werden. Du bekommst Bescheid, sobald es losgehen kann.</p><button class="btn" data-logout>Abmelden</button>');
 }
@@ -700,6 +707,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }
     if (f.id === 'registerForm') { await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }
+    if (f.id === 'forcePwForm') { await S.api.changePassword($('#fp').value); toast('Passwort gespeichert'); location.reload(); }
     if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; toast('Passwort geändert'); }
   } catch (err) { toast('Fehler: ' + err.message); }
 });
@@ -739,6 +747,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   S.me = await S.api.session();
   if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
   if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
+  if (S.me.must_change_pw) { document.body.classList.add('nologin'); $('#view').innerHTML = viewForcePw(); $('#fp')?.focus(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
   await render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

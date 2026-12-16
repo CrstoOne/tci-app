@@ -1,5 +1,5 @@
 // Service Worker: Offline-Betrieb und Push-Nachrichten.
-const CACHE = 'tci-v4';
+const CACHE = 'tci-v5';
 const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo.png', './icons/logo-weiss.png', './img-court.jpg', './img-court-duo.jpg'];
 
@@ -9,10 +9,13 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Netzwerk zuerst, bei Funkloch aus dem Cache (nur eigene Dateien)
+// Netzwerk zuerst, bei Funkloch aus dem Cache (nur eigene Dateien).
+// cache: 'no-cache' fragt immer beim Server nach, ob es eine neue Version gibt
+// (sonst hält iOS die Dateien bis zu 10 Minuten im Browser-Zwischenspeicher).
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then((res) => {
+  const fresh = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' });
+  e.respondWith(fresh.then((res) => {
     const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res;
   }).catch(() => caches.match(e.request)));
 });

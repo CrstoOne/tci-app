@@ -164,7 +164,13 @@ function liveApi() {
       const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: userId } });
       if (error) throw new Error(error.message); return data.password;
     },
-    async profiles() { return ok(await sb.from('profiles').select('*').order('name')); },
+    async profiles() {
+      const ps = ok(await sb.from('profiles').select('*').order('name'));
+      // E-Mails liegen geschützt in profile_emails (nur Admin und man selbst dürfen sie lesen)
+      const { data: em } = await sb.from('profile_emails').select('id,email');
+      const byId = Object.fromEntries((em || []).map((e) => [e.id, e.email]));
+      return ps.map((p) => ({ ...p, email: byId[p.id] || p.email }));
+    },
     async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
     async roster(team) {
       const rows = ok(await sb.from('roster').select('*').eq('team', team).order('season', { ascending: false }).order('rank'));
@@ -573,7 +579,7 @@ function viewMe() {
   return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
     <button class="btn" data-savename>Name speichern</button>
     <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
-    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
+    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
       ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
@@ -590,7 +596,7 @@ function viewLogin(mode = 'login') {
     <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
       ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
       <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
-      <label>Passwort<input id="lp" type="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}" ${reg ? 'placeholder="mindestens 6 Zeichen"' : ''}></label>
+      <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
     <p class="muted small">${reg ? 'Schon registriert? <a href="#" data-loginmode="login">Anmelden</a><br>Neue Nutzer schaltet der Admin frei.'
       : 'Neu hier? <a href="#" data-loginmode="register">Registrieren</a><br>Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;

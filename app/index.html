@@ -305,13 +305,13 @@
   .brand small { transition: opacity .2s ease; }
   .avatar { transform-origin: 100% 50%; }
   body.scrolled header { padding-top: calc(var(--safe-t) + 8px); padding-bottom: 10px; border-radius: 0 0 22px 22px; }
-  body.scrolled .brand { height: 36px; }
+  body.scrolled .brand { height: 40px; }
   body.scrolled .brand img { transform: scale(.62); }
-  body.scrolled .brand h1 { transform: translate(-23px, 8px) scale(.81); }
-  body.scrolled .brand small { opacity: 0; }
+  body.scrolled .brand h1 { transform: translateX(-23px) scale(.86); }
   body.scrolled .avatar { transform: scale(.82); }
-  .seg { transition: margin-top .38s var(--ease); }
-  body.scrolled .seg { margin-top: 10px; }
+  /* Mannschafts-Umschalter verschwindet beim Scrollen, Titel und Untertitel bleiben */
+  .seg { max-height: 64px; transition: max-height .38s var(--ease), margin-top .38s var(--ease), opacity .25s ease, transform .38s var(--ease), padding .38s var(--ease); }
+  body.scrolled .seg { max-height: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; opacity: 0; transform: translateY(-8px) scale(.97); pointer-events: none; overflow: hidden; }
 
   /* Tennisplatz-Illustration */
   .court { position: absolute; inset: auto 0 0 0; height: 78%; width: 100%; z-index: -1; opacity: .5; pointer-events: none; }

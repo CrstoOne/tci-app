@@ -119,6 +119,15 @@
   .crest .opp img.cl { width: 70%; height: auto; padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0; display: block; }
   .vsx { font: 700 15px var(--head); color: var(--ball-2); letter-spacing: .08em; }
   .board-when { text-align: center; font-size: 13px; color: rgba(255,255,255,.75); }
+  .board-set { margin-top: 16px; padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); }
+  .bs-h { font: 600 11px/1 var(--head); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.6); margin-bottom: 8px; }
+  .board-set ol { margin: 0; padding: 0; list-style: none; counter-reset: bs; }
+  .board-set li { counter-increment: bs; display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 15px; color: #fff; }
+  .board-set li + li { border-top: 1px solid rgba(255,255,255,.08); }
+  .board-set li::before { content: counter(bs); width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--ball); color: #3a2400; font: 700 12px/1 var(--head); }
+  .board-set li.me .bs-n { font-weight: 700; } .bs-n { flex: 1; } .bs-lk { font-size: 12px; color: rgba(255,255,255,.65); }
+  .bs-note { margin: 8px 0 0; font-size: 13px; color: rgba(255,255,255,.8); }
+  .board.empty p { margin: 12px 0 0; color: rgba(255,255,255,.85); font-size: 14px; line-height: 1.45; }
   .board-lu { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.14); font-size: 13px; color: rgba(255,255,255,.85); }
   .board-lu > span { flex: 1; }
   .board-btn { border: 0; border-radius: 999px; padding: 8px 16px; font: 600 13px var(--head); color: var(--navy-1); cursor: pointer; min-height: 38px;

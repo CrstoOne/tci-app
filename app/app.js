@@ -31,7 +31,7 @@ function demoApi() {
     lk: (8 + i * 0.6).toFixed(1).replace('.', ','), rank: i + 1, is_captain_nuliga: i === 2, in_squad: i < 8, profile_id: null,
   }));
   const seed = {
-    v: 3,
+    v: 4,
     profiles: [
       { id: 'u1', name: 'Christian', email: 'du@example.com', role: 'admin', teams: ['h30', 'h40'], approved: true, can_announce: true, can_polls: true, can_lineup: true, can_roster: true },
       { id: 'u2', name: 'Captain Herren 30', email: 'captain30@example.com', role: 'captain', teams: ['h30'], approved: true },
@@ -54,7 +54,7 @@ function demoApi() {
       { id: 3, team: 'h30', profile_id: 'u4', body: 'Bringe zwei Dosen mit.', announcement: false, created_at: ago(19) },
       { id: 4, team: 'h40', profile_id: 'u1', body: 'Willkommen Herren 40! Hier kommen alle Infos zur ersten Saison.', announcement: true, created_at: ago(30) },
     ],
-    lineups: [],
+    lineups: [{ team: 'h30', match_date: '2027-05-09', opponent: 'TC Beispielstadt 1', home: true, players: [101, 100, 103, 102], note: 'Treffpunkt 8:45 Uhr an der Anlage.', published: true }],
   };
   let db = store.get('tci-demo', null);
   if (!db || db.v !== seed.v) db = seed;
@@ -366,9 +366,12 @@ async function viewHome() {
       <div class="board-top"><span class="pill">${next.home ? 'Heimspiel' : 'Auswärts'}</span><span class="cd">${days > 1 ? `in <b data-count>${days}</b> Tagen` : days === 1 ? '<b>Morgen</b>' : days === 0 ? '<b>Heute</b>' : ''}</span></div>
       <div class="board-vs">${next.home ? tci + '<div class="vsx">vs</div>' + opp : opp + '<div class="vsx">vs</div>' + tci}</div>
       <div class="board-when">${fmt(parseDate(next.label))}${next.sample ? ' · Beispiel' : ''}</div>
-      <div class="board-lu">${lu ? `<div class="avs">${lu.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank).map((r) => avatar(r.name, 'md')).join('')}</div><span>Aufstellung steht</span>`
-        : '<span>Aufstellung folgt</span>'}<button class="board-btn" data-go="team">Details</button></div>
+      ${lu ? `<div class="board-set"><div class="bs-h">Gesetzt</div><ol>${lu.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank)
+          .map((r) => `<li${r.profile_id === S.me.id ? ' class="me"' : ''}><span class="bs-n">${esc(r.name)}</span><span class="bs-lk">LK ${esc(r.lk)}</span></li>`).join('')}</ol>${lu.note ? `<p class="bs-note">${esc(lu.note)}</p>` : ''}</div>` : ''}
+      <div class="board-lu"><span>${lu ? 'Aufstellung steht' : 'Aufstellung folgt'}</span><button class="board-btn" data-go="team">Details</button></div>
     </section>`;
+  } else {
+    html += `<section class="board empty"><div class="board-top"><span class="pill">Nächstes Spiel</span></div><p>Der Spielplan für Sommer 2027 steht noch nicht fest. Sobald nuLiga die Termine hat, siehst du hier Gegner, Datum und Aufstellung.</p></section>`;
   }
   const g = group(), me = g?.table.find((r) => CLUB.test(r.team));
   if (me) {

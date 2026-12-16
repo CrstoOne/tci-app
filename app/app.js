@@ -75,7 +75,7 @@ function demoApi() {
     async linkPlayer(rosterId, profileId) { db.roster.find((r) => r.id === rosterId).profile_id = profileId || null; save(); },
     async polls(team) {
       return db.polls.filter((p) => p.team === team).sort((a, b) => b.id - a.id)
-        .map((p) => ({ ...p, votes: db.votes.filter((v) => v.poll_id === p.id).map((v) => ({ ...v, name: prof(v.profile_id)?.name || '?' })) }));
+        .map((p) => ({ ...p, by: p.auto ? 'Automatisch' : prof(p.created_by)?.name || '?', votes: db.votes.filter((v) => v.poll_id === p.id).map((v) => ({ ...v, name: prof(v.profile_id)?.name || '?' })) }));
     },
     async vote(pollId, answer) {
       db.votes = db.votes.filter((v) => !(v.poll_id === pollId && v.profile_id === me));
@@ -174,7 +174,7 @@ function liveApi() {
     async linkPlayer(rosterId, profileId) { ok(await sb.from('roster').update({ profile_id: profileId || null }).eq('id', rosterId)); },
     async polls(team) {
       const polls = ok(await sb.from('polls').select('*, poll_votes(*)').eq('team', team).order('created_at', { ascending: false }).limit(10));
-      return polls.map((p) => ({ ...p, votes: (p.poll_votes || []).map((v) => ({ ...v, name: names[v.profile_id] || '?' })) }));
+      return polls.map((p) => ({ ...p, by: p.auto ? 'Automatisch' : names[p.created_by] || '?', votes: (p.poll_votes || []).map((v) => ({ ...v, name: names[v.profile_id] || '?' })) }));
     },
     async vote(poll_id, answer) { ok(await sb.from('poll_votes').upsert({ poll_id, profile_id: meId, answer, updated_at: new Date().toISOString() })); },
     async createPoll(team, question, event_at) { ok(await sb.from('polls').insert({ team, question, event_at, created_by: meId })); },
@@ -483,32 +483,29 @@ function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.bo
 function chatScopes() { return [...(S.me.teams || []).filter((t) => TEAMS[t]), 'alle']; }
 function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = S.team; return S.chatTo; }
 function scopeName(t) { return t === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[t]; }
-async function pollsSection() {
-  const polls = await S.api.polls(chatScope());
-  const canPoll = hasRight(S.me, 'polls');
-  return card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
-    (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
-      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
-      <label>Termin<input id="pd" type="datetime-local" value="${trainingLocal()}"></label>
-      <p class="muted small">Vorausgefüllt mit dem nächsten Freitagstraining. Einfach ändern, wenn es um etwas anderes geht.</p><button class="btn fill">Umfrage senden</button></form></details>` : ''));
-
+function pollFormHtml() {
+  return `<h3 class="sheet-title">Neue Umfrage an ${esc(scopeName(chatScope()))}</h3>
+    <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
+    <label>Termin<input id="pd" type="datetime-local" value="${trainingLocal()}"></label>
+    <p class="muted small">Vorausgefüllt mit dem nächsten Freitagstraining. Einfach ändern, wenn es um etwas anderes geht.</p><button class="btn fill">Umfrage senden</button></form>`;
 }
 
 async function viewChat() {
   const sc = chatScope();
   const bar = `<div class="filter scope">${chatScopes().map((t) => `<button class="chip ${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</button>`).join('')}</div>`;
-  const pollsHtml = await pollsSection();
   const msgs = await S.api.messages(sc);
-  const canAnn = hasRight(S.me, 'announce');
-  return bar + pollsHtml + `<section class="card chat"><h2>Chat</h2>
-    <div id="chatlist">${msgs.map((m) => `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
+  const polls = await S.api.polls(sc);
+  const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
+  const items = [...msgs.map((m) => ({ k: 'm', t: m.created_at, m })), ...polls.map((p) => ({ k: 'p', t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
+  return bar + `<section class="card chat">
+    <div id="chatlist">${items.map(({ k, m, p }) => k === 'p' ? `<div class="mrow prow"><div class="msg pmsg"><div class="meta"><b class="ptag">Umfrage</b> · ${esc(p.by)} · ${fmtShort(p.created_at)}</div>${pollCard(p)}</div></div>` : `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
       <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
     <form id="chatForm" class="chatform">
       <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${scopeName(sc)} …">${esc(S.chatDraft || '')}</textarea>
-      <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Als Ankündigung (mit Push an alle)</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
-      <button class="btn fill sm">Senden</button></div></form></section>`;
+      <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Ankündigung</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
+      <span class="sendrow">${canPoll ? '<button type="button" class="btn sm" data-newpoll="1" aria-label="Neue Umfrage">+ Umfrage</button>' : ''}<button class="btn fill sm">Senden</button></span></div></form></section>`;
 }
 
 async function viewTeam() {
@@ -642,6 +639,7 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
+    if (d.newpoll) { S.chatDraft = $('#chatInput')?.value || ''; showSheet(pollFormHtml()); $('#pq')?.select(); return; }
     if (d.chatto) { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = d.chatto; buzz(6); await render(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
     if ('closesheet' in d) return closeSheet();
@@ -692,7 +690,7 @@ document.addEventListener('submit', async (e) => {
     }
     if (f.id === 'pollForm') {
       const dt = $('#pd').value; await S.api.createPoll(chatScope(), $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
-      toast('Umfrage gesendet'); return render();
+      closeSheet(); toast('Umfrage gesendet'); return render();
     }
     if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }
     if (f.id === 'registerForm') { await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }

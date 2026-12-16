@@ -208,7 +208,7 @@ end $$;
 create trigger messages_push after insert on public.messages for each row execute function public.on_message();
 
 create or replace function public.on_poll() returns trigger language plpgsql security definer set search_path = public as $$
-begin perform notify(new.team, 'Neue Umfrage', new.question, './#home'); return new; end $$;
+begin perform notify(new.team, 'Neue Umfrage', new.question, './#chat'); return new; end $$;
 create trigger polls_push after insert on public.polls for each row execute function public.on_poll();
 
 create or replace function public.on_lineup() returns trigger language plpgsql security definer set search_path = public as $$

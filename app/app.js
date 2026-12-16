@@ -370,16 +370,6 @@ async function viewHome() {
         : '<span>Aufstellung folgt</span>'}<button class="board-btn" data-go="team">Details</button></div>
     </section>`;
   }
-  const polls = await S.api.polls(S.team);
-  const canPoll = hasRight(S.me, 'polls');
-  html += card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
-    (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
-      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
-      <label>Termin<input id="pd" type="datetime-local" value="${trainingLocal()}"></label>
-      <p class="muted small">Vorausgefüllt mit dem nächsten Freitagstraining. Einfach ändern, wenn es um etwas anderes geht.</p><button class="btn fill">Umfrage senden</button></form></details>` : ''));
-
-  const msgs = (await S.api.messages(S.team)).filter((m) => m.announcement).slice(-2).reverse();
-  if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
   const g = group(), me = g?.table.find((r) => CLUB.test(r.team));
   if (me) {
     const form = teamForm();
@@ -389,6 +379,11 @@ async function viewHome() {
       <div class="form">${form.map((c) => `<i class="f-${c || 'd'}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}<span class="muted small">Form</span></div></div></div>
       <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
   }
+  // Offene Umfrage, bei der ich noch nicht abgestimmt habe -> kurzer Hinweis, Abstimmen im Chat
+  const open = (await S.api.polls(S.team)).filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && !(p.votes || []).some((v) => v.profile_id === S.me.id));
+  if (open.length) html += `<button class="card polltease" data-tab="chat"><span class="pt-dot"></span><span><b>${open.length === 1 ? esc(open[0].question) : open.length + ' offene Umfragen'}</b><span class="muted small">Jetzt im Chat abstimmen</span></span><span class="pt-go">›</span></button>`;
+  const msgs = (await S.api.messages(S.team)).filter((m) => m.announcement).slice(-2).reverse();
+  if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
   return html;
 }
 
@@ -482,10 +477,22 @@ function showSheet(html) {
 }
 function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.body.classList.remove('sheet-open'); }
 
+async function pollsSection() {
+  const polls = await S.api.polls(S.team);
+  const canPoll = hasRight(S.me, 'polls');
+  return card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
+    (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
+      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
+      <label>Termin<input id="pd" type="datetime-local" value="${trainingLocal()}"></label>
+      <p class="muted small">Vorausgefüllt mit dem nächsten Freitagstraining. Einfach ändern, wenn es um etwas anderes geht.</p><button class="btn fill">Umfrage senden</button></form></details>` : ''));
+
+}
+
 async function viewChat() {
+  const pollsHtml = await pollsSection();
   const msgs = await S.api.messages(S.team);
   const canAnn = hasRight(S.me, 'announce');
-  return `<section class="card chat"><h2>Chat ${TEAMS[S.team]}</h2>
+  return pollsHtml + `<section class="card chat"><h2>Chat ${TEAMS[S.team]}</h2>
     <div id="chatlist">${msgs.map((m) => `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
       <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}${m.team === 'alle' ? ' <span class="both">an beide</span>' : ''}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>

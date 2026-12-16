@@ -1,0 +1,256 @@
+{
+  "updated": "2026-12-16T20:05:00Z",
+  "source": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/clubTeams?club=33325",
+  "teams": {
+    "h30": {
+      "name": "Herren 30",
+      "status": "letzte Saison",
+      "groups": [
+        {
+          "url": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/groupPage?championship=B2+S+2026&group=45",
+          "title": [
+            "Bezirk 2 Sommer 2026",
+            "Herren 30 2.Bezirksklasse Gr. 045"
+          ],
+          "table": [
+            {
+              "rank": 1,
+              "team": "TC BG Rastatt 1",
+              "played": 5,
+              "won": 5,
+              "draw": 0,
+              "lost": 0,
+              "points": "10:0",
+              "matches": "39:6",
+              "sets": "79:12",
+              "games": "493:170",
+              "marker": "Aufsteiger"
+            },
+            {
+              "rank": 2,
+              "team": "TC Rebland 1",
+              "played": 5,
+              "won": 4,
+              "draw": 0,
+              "lost": 1,
+              "points": "8:2",
+              "matches": "33:12",
+              "sets": "68:30",
+              "games": "459:265",
+              "marker": ""
+            },
+            {
+              "rank": 3,
+              "team": "TC Bühlertal 1",
+              "played": 5,
+              "won": 3,
+              "draw": 0,
+              "lost": 2,
+              "points": "6:4",
+              "matches": "23:22",
+              "sets": "47:50",
+              "games": "364:398",
+              "marker": ""
+            },
+            {
+              "rank": 4,
+              "team": "TC Iffezheim 1",
+              "played": 5,
+              "won": 2,
+              "draw": 0,
+              "lost": 3,
+              "points": "4:6",
+              "matches": "23:22",
+              "sets": "51:49",
+              "games": "374:372",
+              "marker": ""
+            },
+            {
+              "rank": 5,
+              "team": "TC Ottersweier 1",
+              "played": 5,
+              "won": 1,
+              "draw": 0,
+              "lost": 4,
+              "points": "2:8",
+              "matches": "12:33",
+              "sets": "31:66",
+              "games": "288:440",
+              "marker": ""
+            },
+            {
+              "rank": 6,
+              "team": "TC Elchesheim-Illingen 1",
+              "played": 5,
+              "won": 0,
+              "draw": 0,
+              "lost": 5,
+              "points": "0:10",
+              "matches": "5:40",
+              "sets": "12:81",
+              "games": "179:512",
+              "marker": ""
+            }
+          ],
+          "matches": [
+            {
+              "day": "So",
+              "date": "10.05.2026 09:30",
+              "home": "TC Bühlertal 1",
+              "guest": "TC Iffezheim 1",
+              "result": "6:3",
+              "sets": "12:8",
+              "games": "88:75",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896609&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "10.05.2026 09:30",
+              "home": "TC Elchesheim-Illingen 1",
+              "guest": "TC BG Rastatt 1",
+              "result": "0:9",
+              "sets": "0:18",
+              "games": "10:108",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896593&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "10.05.2026 09:30",
+              "home": "TC Ottersweier 1",
+              "guest": "TC Rebland 1",
+              "result": "2:7",
+              "sets": "5:14",
+              "games": "51:94",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896661&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "17.05.2026 09:30",
+              "home": "TC BG Rastatt 1",
+              "guest": "TC Iffezheim 1",
+              "result": "7:2",
+              "sets": "15:4",
+              "games": "99:45",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896502&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "17.05.2026 09:30",
+              "home": "TC Ottersweier 1",
+              "guest": "TC Bühlertal 1",
+              "result": "3:6",
+              "sets": "7:12",
+              "games": "66:90",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896518&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "17.05.2026 09:30",
+              "home": "TC Elchesheim-Illingen 1",
+              "guest": "TC Rebland 1",
+              "result": "0:9",
+              "sets": "1:18",
+              "games": "19:106",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896691&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "24.05.2026 09:30",
+              "home": "TC Iffezheim 1",
+              "guest": "TC Rebland 1",
+              "result": "0:9",
+              "sets": "3:18",
+              "games": "44:102",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896637&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "14.06.2026 09:30",
+              "home": "TC Ottersweier 1",
+              "guest": "TC Elchesheim-Illingen 1",
+              "result": "6:3",
+              "sets": "13:6",
+              "games": "93:60",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896599&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "14.06.2026 09:30",
+              "home": "TC Bühlertal 1",
+              "guest": "TC BG Rastatt 1",
+              "result": "0:9",
+              "sets": "0:18",
+              "games": "22:108",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896503&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "21.06.2026 09:30",
+              "home": "TC BG Rastatt 1",
+              "guest": "TC Ottersweier 1",
+              "result": "8:1",
+              "sets": "16:2",
+              "games": "96:27",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896613&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "21.06.2026 09:30",
+              "home": "TC Rebland 1",
+              "guest": "TC Bühlertal 1",
+              "result": "5:4",
+              "sets": "12:9",
+              "games": "91:69",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896668&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "21.06.2026 09:30",
+              "home": "TC Iffezheim 1",
+              "guest": "TC Elchesheim-Illingen 1",
+              "result": "9:0",
+              "sets": "18:0",
+              "games": "110:32",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896544&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "05.07.2026 09:30",
+              "home": "TC Iffezheim 1",
+              "guest": "TC Ottersweier 1",
+              "result": "9:0",
+              "sets": "18:4",
+              "games": "100:51",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896657&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "05.07.2026 09:30",
+              "home": "TC Elchesheim-Illingen 1",
+              "guest": "TC Bühlertal 1",
+              "result": "2:7",
+              "sets": "5:14",
+              "games": "58:95",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896636&federation=BAD&championship=B2+S+2026"
+            },
+            {
+              "day": "So",
+              "date": "05.07.2026 09:30",
+              "home": "TC Rebland 1",
+              "guest": "TC BG Rastatt 1",
+              "result": "3:6",
+              "sets": "6:12",
+              "games": "66:82",
+              "report": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/meetingReport?meeting=12896453&federation=BAD&championship=B2+S+2026"
+            }
+          ]
+        }
+      ]
+    },
+    "h40": {
+      "name": "Herren 40",
+      "status": "noch keine Gruppe",
+      "groups": []
+    }
+  }
+}

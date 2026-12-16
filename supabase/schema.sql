@@ -1,0 +1,220 @@
+-- TCI Mannschafts-App: Datenbank für Supabase (kostenloser Plan reicht).
+-- Im Supabase-Dashboard unter "SQL Editor" komplett einfügen und ausführen.
+
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+-- ---------- Nutzer & Rechte ----------
+-- Rollen: admin (du), captain, player. Zusätzlich einzelne Rechte, die der Admin vergeben kann.
+create table public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  email text,
+  name text not null default '',
+  role text not null default 'player' check (role in ('admin','captain','player')),
+  teams text[] not null default '{}',          -- z. B. {h30,h40}
+  can_announce boolean not null default false,   -- Ankündigungen im Chat
+  can_lineup boolean not null default false,     -- Aufstellung für Spieltag festlegen
+  can_roster boolean not null default false,     -- Kader-Haken setzen
+  can_polls boolean not null default false,      -- Umfragen erstellen
+  approved boolean not null default false,       -- Admin schaltet neue Nutzer frei
+  created_at timestamptz not null default now()
+);
+
+-- Neuer Login -> Profil anlegen. Die allererste Person wird automatisch Admin.
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, name, role, approved, can_announce, can_lineup, can_roster, can_polls)
+  select new.id, new.email, coalesce(new.raw_user_meta_data->>'name', split_part(new.email,'@',1)),
+         case when not exists (select 1 from public.profiles) then 'admin' else 'player' end,
+         not exists (select 1 from public.profiles),
+         not exists (select 1 from public.profiles), not exists (select 1 from public.profiles),
+         not exists (select 1 from public.profiles), not exists (select 1 from public.profiles);
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.me() returns public.profiles
+language sql stable security definer set search_path = public as
+$$ select * from public.profiles where id = auth.uid() $$;
+
+create or replace function public.is_admin() returns boolean language sql stable security definer set search_path = public as
+$$ select coalesce((select role = 'admin' from public.profiles where id = auth.uid()), false) $$;
+create or replace function public.is_member() returns boolean language sql stable security definer set search_path = public as
+$$ select coalesce((select approved from public.profiles where id = auth.uid()), false) $$;
+create or replace function public.has_right(r text) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select approved and (role = 'admin' or case r
+      when 'announce' then can_announce or role = 'captain'
+      when 'lineup' then can_lineup or role = 'captain'
+      when 'roster' then can_roster or role = 'captain'
+      when 'polls' then can_polls or role = 'captain' else false end)
+    from public.profiles where id = auth.uid()), false) $$;
+
+-- ---------- Kader (aus nuLiga-Meldeliste) ----------
+create table public.roster (
+  id bigint generated always as identity primary key,
+  team text not null,                 -- h30 / h40
+  season text not null,               -- z. B. "Sommer 2027"
+  nuliga_id text not null,
+  name text not null,                 -- "Nachname, Vorname"
+  birth_year int,
+  lk text,
+  rank int,
+  is_captain_nuliga boolean not null default false,
+  in_squad boolean not null default false,   -- Haken: gehört zum aktuellen Kader
+  profile_id uuid references public.profiles on delete set null,
+  updated_at timestamptz not null default now(),
+  unique (team, season, nuliga_id)
+);
+
+-- ---------- Aufstellung je Spieltag ----------
+create table public.lineups (
+  id bigint generated always as identity primary key,
+  team text not null,
+  match_date date not null,
+  opponent text not null default '',
+  home boolean not null default true,
+  players bigint[] not null default '{}',     -- roster.id in Reihenfolge
+  note text not null default '',
+  published boolean not null default false,
+  updated_by uuid references public.profiles,
+  updated_at timestamptz not null default now(),
+  unique (team, match_date)
+);
+
+-- ---------- Umfragen (z. B. Training Freitag) ----------
+create table public.polls (
+  id bigint generated always as identity primary key,
+  team text not null,
+  question text not null,
+  event_at timestamptz,
+  options text[] not null default '{Ja,Nein,Vielleicht}',
+  created_by uuid references public.profiles,
+  auto boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table public.poll_votes (
+  poll_id bigint references public.polls on delete cascade,
+  profile_id uuid references public.profiles on delete cascade,
+  answer text not null,
+  updated_at timestamptz not null default now(),
+  primary key (poll_id, profile_id)
+);
+
+-- ---------- Chat ----------
+create table public.messages (
+  id bigint generated always as identity primary key,
+  team text not null,                 -- h30 / h40 / alle
+  profile_id uuid references public.profiles on delete set null,
+  body text not null check (length(body) between 1 and 2000),
+  announcement boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- Push-Abos ----------
+create table public.push_subscriptions (
+  endpoint text primary key,
+  profile_id uuid references public.profiles on delete cascade,
+  subscription jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- Zugriffsregeln (Row Level Security) ----------
+alter table public.profiles enable row level security;
+alter table public.roster enable row level security;
+alter table public.lineups enable row level security;
+alter table public.polls enable row level security;
+alter table public.poll_votes enable row level security;
+alter table public.messages enable row level security;
+alter table public.push_subscriptions enable row level security;
+
+create policy "Mitglieder sehen Profile" on public.profiles for select using (public.is_member() or id = auth.uid());
+create policy "Eigenes Profil ändern" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
+-- Nur der Admin darf Rollen, Teams, Freischaltung und Rechte ändern
+create or replace function public.protect_rights() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() and auth.uid() is not null and (
+     new.role is distinct from old.role or new.approved is distinct from old.approved or new.teams is distinct from old.teams
+     or new.can_announce is distinct from old.can_announce or new.can_lineup is distinct from old.can_lineup
+     or new.can_roster is distinct from old.can_roster or new.can_polls is distinct from old.can_polls) then
+    raise exception 'Nur der Admin darf Rechte ändern';
+  end if;
+  return new;
+end $$;
+create trigger profiles_protect before update on public.profiles for each row execute function public.protect_rights();
+create policy "Admin verwaltet Profile" on public.profiles for all using (public.is_admin()) with check (public.is_admin());
+
+create policy "Kader lesen" on public.roster for select using (public.is_member());
+create policy "Kader-Haken setzen" on public.roster for update using (public.has_right('roster')) with check (public.has_right('roster'));
+
+create policy "Aufstellung lesen" on public.lineups for select using (public.is_member() and (published or public.has_right('lineup')));
+create policy "Aufstellung bearbeiten" on public.lineups for all using (public.has_right('lineup')) with check (public.has_right('lineup'));
+
+create policy "Umfragen lesen" on public.polls for select using (public.is_member());
+create policy "Umfragen erstellen" on public.polls for insert with check (public.has_right('polls'));
+create policy "Umfragen löschen" on public.polls for delete using (public.has_right('polls'));
+create policy "Stimmen lesen" on public.poll_votes for select using (public.is_member());
+create policy "Selbst abstimmen" on public.poll_votes for all using (profile_id = auth.uid() and public.is_member())
+  with check (profile_id = auth.uid() and public.is_member());
+
+create policy "Chat lesen" on public.messages for select using (public.is_member());
+create policy "Chat schreiben" on public.messages for insert with check (
+  profile_id = auth.uid() and public.is_member() and (not announcement or public.has_right('announce')));
+create policy "Eigene Nachricht löschen" on public.messages for delete using (profile_id = auth.uid() or public.is_admin());
+
+create policy "Eigenes Push-Abo" on public.push_subscriptions for all using (profile_id = auth.uid()) with check (profile_id = auth.uid());
+
+-- Live-Updates für Chat und Umfragen
+alter publication supabase_realtime add table public.messages, public.poll_votes, public.polls;
+
+-- ---------- Push bei neuen Ankündigungen, Umfragen und Aufstellungen ----------
+-- Ruft die Edge Function "send-push" auf. URL und Schlüssel werden unten einmalig gesetzt.
+create table public.settings (key text primary key, value text not null);
+alter table public.settings enable row level security;  -- nur Server-Zugriff
+
+create or replace function public.notify(p_team text, p_title text, p_body text, p_url text default './')
+returns void language plpgsql security definer set search_path = public as $$
+declare fn_url text := (select value from settings where key = 'push_function_url');
+        fn_key text := (select value from settings where key = 'service_role_key');
+begin
+  if fn_url is null then return; end if;
+  perform net.http_post(url := fn_url,
+    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||fn_key),
+    body := jsonb_build_object('team',p_team,'title',p_title,'body',p_body,'url',p_url));
+end $$;
+
+create or replace function public.on_message() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.announcement then
+    perform notify(new.team, 'Ankündigung', left(new.body, 140), './#chat');
+  end if;
+  return new;
+end $$;
+create trigger messages_push after insert on public.messages for each row execute function public.on_message();
+
+create or replace function public.on_poll() returns trigger language plpgsql security definer set search_path = public as $$
+begin perform notify(new.team, 'Neue Umfrage', new.question, './#home'); return new; end $$;
+create trigger polls_push after insert on public.polls for each row execute function public.on_poll();
+
+create or replace function public.on_lineup() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.published and (tg_op = 'INSERT' or not old.published) then
+    perform notify(new.team, 'Aufstellung steht', 'Spieltag '||to_char(new.match_date,'DD.MM.')||' gegen '||new.opponent, './#team');
+  end if;
+  return new;
+end $$;
+create trigger lineups_push after insert or update on public.lineups for each row execute function public.on_lineup();
+
+-- ---------- Jeden Donnerstag: Trainings-Umfrage für Freitag ----------
+create or replace function public.weekly_training_poll() returns void language plpgsql security definer set search_path = public as $$
+declare t text;
+begin
+  foreach t in array array['h30','h40'] loop
+    insert into polls (team, question, event_at, auto)
+    values (t, 'Training morgen (Freitag) – bist du dabei?',
+            (date_trunc('day', now() at time zone 'Europe/Berlin') + interval '1 day 18 hours') at time zone 'Europe/Berlin', true);
+  end loop;
+end $$;
+-- Donnerstag 10:00 Uhr deutscher Zeit (pg_cron rechnet in UTC: 9 Uhr Winter / 8 Uhr Sommer -> wir nehmen 9 UTC)
+select cron.schedule('training-poll', '0 9 * * 4', $$select public.weekly_training_poll()$$);

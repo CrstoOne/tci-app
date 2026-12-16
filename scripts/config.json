@@ -1,0 +1,24 @@
+{
+  "base": "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/",
+  "club": 33325,
+  "clubName": "TC Iffezheim",
+  "rosterSeasons": ["Sommer 2027", "Sommer 2026"],
+  "teams": [
+    {
+      "id": "h30",
+      "name": "Herren 30",
+      "match": "^Herren 30\\b",
+      "contestType": "Herren 30",
+      "fallbackGroups": [
+        "https://baden.liga.nu/cgi-bin/WebObjects/nuLigaTENDE.woa/wa/groupPage?championship=B2+S+2026&group=45"
+      ]
+    },
+    {
+      "id": "h40",
+      "name": "Herren 40",
+      "match": "^Herren 40\\b",
+      "contestType": "Herren 40",
+      "fallbackGroups": []
+    }
+  ]
+}

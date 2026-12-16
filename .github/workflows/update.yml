@@ -1,0 +1,75 @@
+name: nuLiga-Daten aktualisieren
+
+on:
+  schedule:
+    # GitHub rechnet in UTC. Wir starten zu beiden möglichen Zeiten (Winter-/Sommerzeit)
+    # und lassen unten nur die Läufe um 8, 12 und 18 Uhr deutscher Zeit durch.
+    - cron: "0 6,7,10,11,16,17 * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Nur um 8, 12, 18 Uhr (Europe/Berlin)
+        id: gate
+        run: |
+          H=$(TZ=Europe/Berlin date +%-H)
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$H" = "8" ] || [ "$H" = "12" ] || [ "$H" = "18" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Übersprungen ($H Uhr)"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 20
+
+      - name: Daten von nuLiga holen
+        if: steps.gate.outputs.run == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+          npm run scrape
+
+      - name: data.json speichern
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          git config user.name "tci-bot"
+          git config user.email "tci-bot@users.noreply.github.com"
+          git add app/data.json
+          git diff --cached --quiet || git commit -m "Daten aktualisiert $(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M')"
+          git push || true
+
+      - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.run == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.run == 'true'
+        with:
+          path: app
+
+      - id: deploy
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/deploy-pages@v4

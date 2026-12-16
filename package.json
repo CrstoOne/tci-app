@@ -1,0 +1,13 @@
+{
+  "name": "tci-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Mannschafts-App TC Iffezheim (Herren 30 / Herren 40)",
+  "scripts": {
+    "scrape": "node scripts/scrape.js",
+    "test": "node scripts/test.js"
+  },
+  "dependencies": {
+    "linkedom": "^0.18.5"
+  }
+}

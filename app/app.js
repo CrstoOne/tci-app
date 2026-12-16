@@ -1,0 +1,624 @@
+// TCI Mannschafts-App: eine App für alle, die Ansicht richtet sich nach Rolle und Rechten.
+{
+const CFG = window.TCI_CONFIG || {};
+const LIVE = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
+const CLUB = /Iffezheim/i;
+const TEAMS = { h30: 'Herren 30', h40: 'Herren 40' };
+const RIGHTS = [
+  ['can_announce', 'Ankündigungen senden'],
+  ['can_polls', 'Umfragen erstellen'],
+  ['can_lineup', 'Aufstellung festlegen'],
+  ['can_roster', 'Kader-Haken setzen'],
+];
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const hasRight = (p, r) => !!p && p.approved && (p.role === 'admin' || p.role === 'captain' || p['can_' + r]);
+
+// ------------------------------------------------------------------
+// Datenzugriff: DEMO (lokal, Beispieldaten) oder LIVE (Supabase)
+// ------------------------------------------------------------------
+function demoApi() {
+  const first = ['Max', 'Jonas', 'Lukas', 'Tobias', 'Daniel', 'Florian', 'Sebastian', 'Michael', 'Stefan', 'Andreas', 'Thomas', 'Markus', 'Patrick', 'Simon'];
+  const last = ['Muster', 'Beispiel', 'Probst', 'Lehmann', 'Kern', 'Vogel', 'Brandt', 'Seitz', 'Roth', 'Kuhn', 'Hahn', 'Graf', 'Wolf', 'Ernst'];
+  const mkRoster = (team, n, off) => Array.from({ length: n }, (_, i) => ({
+    id: (team === 'h30' ? 100 : 200) + i, team, season: 'Sommer 2027', nuliga_id: String(19000000 + off + i),
+    name: `${last[(i + off) % 14]}, ${first[(i * 3 + off) % 14]}`, birth_year: (team === 'h30' ? 1988 : 1978) + (i % 8),
+    lk: (8 + i * 0.6).toFixed(1).replace('.', ','), rank: i + 1, is_captain_nuliga: i === 2, in_squad: i < 8, profile_id: null,
+  }));
+  const seed = {
+    v: 3,
+    profiles: [
+      { id: 'u1', name: 'Christian', email: 'du@example.com', role: 'admin', teams: ['h30', 'h40'], approved: true, can_announce: true, can_polls: true, can_lineup: true, can_roster: true },
+      { id: 'u2', name: 'Captain Herren 30', email: 'captain30@example.com', role: 'captain', teams: ['h30'], approved: true },
+      { id: 'u3', name: 'Spieler Max', email: 'max@example.com', role: 'player', teams: ['h30'], approved: true },
+      { id: 'u4', name: 'Spieler Jonas', email: 'jonas@example.com', role: 'player', teams: ['h30', 'h40'], approved: true, can_polls: true },
+      { id: 'u5', name: 'Neu: Lukas', email: 'lukas@example.com', role: 'player', teams: [], approved: false },
+    ],
+    roster: [...mkRoster('h30', 14, 0), ...mkRoster('h40', 10, 5)],
+    polls: [
+      { id: 1, team: 'h30', question: 'Training morgen (Freitag) – bist du dabei?', event_at: nextFriday(), options: ['Ja', 'Nein', 'Vielleicht'], auto: true, created_at: new Date().toISOString() },
+      { id: 2, team: 'h40', question: 'Training morgen (Freitag) – bist du dabei?', event_at: nextFriday(), options: ['Ja', 'Nein', 'Vielleicht'], auto: true, created_at: new Date().toISOString() },
+    ],
+    votes: [
+      { poll_id: 1, profile_id: 'u2', answer: 'Ja' }, { poll_id: 1, profile_id: 'u3', answer: 'Vielleicht' },
+      { poll_id: 1, profile_id: 'u4', answer: 'Ja' }, { poll_id: 2, profile_id: 'u4', answer: 'Nein' },
+    ],
+    messages: [
+      { id: 1, team: 'h30', profile_id: 'u2', body: 'Saisonvorbereitung startet im März, Hallentermine folgen.', announcement: true, created_at: ago(26) },
+      { id: 2, team: 'h30', profile_id: 'u3', body: 'Bin dabei! Hat jemand noch Bälle übrig?', announcement: false, created_at: ago(20) },
+      { id: 3, team: 'h30', profile_id: 'u4', body: 'Bringe zwei Dosen mit.', announcement: false, created_at: ago(19) },
+      { id: 4, team: 'h40', profile_id: 'u1', body: 'Willkommen Herren 40! Hier kommen alle Infos zur ersten Saison.', announcement: true, created_at: ago(30) },
+    ],
+    lineups: [],
+  };
+  let db = store.get('tci-demo', null);
+  if (!db || db.v !== seed.v) db = seed;
+  const save = () => store.set('tci-demo', db);
+  let me = store.get('tci-demo-user', 'u1');
+  const listeners = [];
+  const fire = () => listeners.forEach((f) => f());
+  const prof = (id) => db.profiles.find((p) => p.id === id);
+  return {
+    demo: true,
+    async session() { return prof(me) || null; },
+    switchUser(id) { me = id; store.set('tci-demo-user', id); },
+    async signOut() {},
+    async profiles() { return db.profiles; },
+    async updateProfile(id, patch) { Object.assign(prof(id), patch); save(); },
+    async roster(team) { return db.roster.filter((r) => r.team === team).sort((a, b) => a.rank - b.rank); },
+    async setSquad(id, v) { db.roster.find((r) => r.id === id).in_squad = v; save(); },
+    async linkPlayer(rosterId, profileId) { db.roster.find((r) => r.id === rosterId).profile_id = profileId || null; save(); },
+    async polls(team) {
+      return db.polls.filter((p) => p.team === team).sort((a, b) => b.id - a.id)
+        .map((p) => ({ ...p, votes: db.votes.filter((v) => v.poll_id === p.id).map((v) => ({ ...v, name: prof(v.profile_id)?.name || '?' })) }));
+    },
+    async vote(pollId, answer) {
+      db.votes = db.votes.filter((v) => !(v.poll_id === pollId && v.profile_id === me));
+      db.votes.push({ poll_id: pollId, profile_id: me, answer }); save(); fire();
+    },
+    async createPoll(team, question, event_at) {
+      db.polls.push({ id: Date.now(), team, question, event_at, options: ['Ja', 'Nein', 'Vielleicht'], auto: false, created_by: me, created_at: new Date().toISOString() });
+      save(); fire();
+    },
+    async deletePoll(id) { db.polls = db.polls.filter((p) => p.id !== id); save(); fire(); },
+    async messages(team) {
+      return db.messages.filter((m) => m.team === team || m.team === 'alle')
+        .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht' }));
+    },
+    async send(team, body, announcement) {
+      db.messages.push({ id: Date.now(), team, profile_id: me, body, announcement, created_at: new Date().toISOString() }); save(); fire();
+    },
+    async deleteMessage(id) { db.messages = db.messages.filter((m) => m.id !== id); save(); fire(); },
+    async lineups(team) { return db.lineups.filter((l) => l.team === team); },
+    async saveLineup(l) {
+      db.lineups = db.lineups.filter((x) => !(x.team === l.team && x.match_date === l.match_date));
+      db.lineups.push({ ...l, updated_by: me }); save(); fire();
+    },
+    onChange(f) { listeners.push(f); },
+    async enablePush() { return 'demo'; },
+    resetDemo() { localStorage.removeItem('tci-demo'); localStorage.removeItem('tci-demo-user'); location.reload(); },
+  };
+  function ago(h) { return new Date(Date.now() - h * 3600e3).toISOString(); }
+}
+
+function nextFriday() {
+  const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); d.setHours(18, 0, 0, 0); return d.toISOString();
+}
+
+function liveApi() {
+  const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+  let meId = null;
+  const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+  let names = {};
+  async function loadNames() { names = Object.fromEntries((ok(await sb.from('profiles').select('id,name')) || []).map((p) => [p.id, p.name])); }
+  const listeners = [];
+  sb.channel('tci').on('postgres_changes', { event: '*', schema: 'public' }, () => listeners.forEach((f) => f())).subscribe();
+  return {
+    demo: false,
+    async session() {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) return null;
+      meId = data.session.user.id;
+      const p = ok(await sb.from('profiles').select('*').eq('id', meId).maybeSingle());
+      await loadNames();
+      return p;
+    },
+    async signIn(email, name) {
+      ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split('#')[0], data: { name } } }));
+    },
+    async signOut() { await sb.auth.signOut(); location.reload(); },
+    async profiles() { return ok(await sb.from('profiles').select('*').order('name')); },
+    async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
+    async roster(team) {
+      const rows = ok(await sb.from('roster').select('*').eq('team', team).order('season', { ascending: false }).order('rank'));
+      const season = rows[0]?.season; return rows.filter((r) => r.season === season);
+    },
+    async setSquad(id, v) { ok(await sb.from('roster').update({ in_squad: v }).eq('id', id)); },
+    async linkPlayer(rosterId, profileId) { ok(await sb.from('roster').update({ profile_id: profileId || null }).eq('id', rosterId)); },
+    async polls(team) {
+      const polls = ok(await sb.from('polls').select('*, poll_votes(*)').eq('team', team).order('created_at', { ascending: false }).limit(10));
+      return polls.map((p) => ({ ...p, votes: (p.poll_votes || []).map((v) => ({ ...v, name: names[v.profile_id] || '?' })) }));
+    },
+    async vote(poll_id, answer) { ok(await sb.from('poll_votes').upsert({ poll_id, profile_id: meId, answer, updated_at: new Date().toISOString() })); },
+    async createPoll(team, question, event_at) { ok(await sb.from('polls').insert({ team, question, event_at, created_by: meId })); },
+    async deletePoll(id) { ok(await sb.from('polls').delete().eq('id', id)); },
+    async messages(team) {
+      const rows = ok(await sb.from('messages').select('*').in('team', [team, 'alle']).order('created_at', { ascending: false }).limit(200));
+      return rows.reverse().map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht' }));
+    },
+    async send(team, body, announcement) { ok(await sb.from('messages').insert({ team, body, announcement, profile_id: meId })); },
+    async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
+    async lineups(team) { return ok(await sb.from('lineups').select('*').eq('team', team)); },
+    async saveLineup(l) { ok(await sb.from('lineups').upsert({ ...l, updated_by: meId, updated_at: new Date().toISOString() }, { onConflict: 'team,match_date' })); },
+    onChange(f) { listeners.push(f); },
+    async enablePush() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
+      if (await Notification.requestPermission() !== 'granted') return 'denied';
+      const reg = await navigator.serviceWorker.ready;
+      const key = Uint8Array.from(atob(CFG.VAPID_PUBLIC_KEY.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - CFG.VAPID_PUBLIC_KEY.length % 4) % 4)), (c) => c.charCodeAt(0));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      ok(await sb.from('push_subscriptions').upsert({ endpoint: sub.endpoint, profile_id: meId, subscription: sub.toJSON() }));
+      return 'ok';
+    },
+  };
+}
+
+// ------------------------------------------------------------------
+// Zustand & Hilfsfunktionen
+// ------------------------------------------------------------------
+const S = {
+  api: null, me: null, data: null,
+  team: store.get('tci-team', 'h30'),
+  tab: (location.hash || '').slice(1) || store.get('tci-tab', 'home'),
+  ligaView: 'table', teamView: 'squad', gamesFilter: 'tci', squadFilter: 'squad',
+  lineupMatch: null, draft: null, chatDraft: '', toast: '',
+};
+
+async function loadJSON(name, seedId) {
+  const seed = document.getElementById(seedId)?.textContent.trim();
+  if (seed) return JSON.parse(seed);
+  try { const r = await fetch(name + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {}
+  return null;
+}
+function parseDate(s) {
+  const m = /(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/.exec(s || '');
+  return m ? new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)) : null;
+}
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+function fmt(d, time = true) {
+  if (!(d instanceof Date)) d = new Date(d);
+  if (isNaN(d)) return '';
+  const t = time && (d.getHours() || d.getMinutes()) ? `, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} Uhr` : '';
+  return `${WD[d.getDay()]}, ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}${t}`;
+}
+function fmtShort(iso) {
+  const d = new Date(iso), now = new Date();
+  const hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? hm : `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} ${hm}`;
+}
+function outcome(m) {
+  if (!/^\d+:\d+$/.test(m.result)) return null;
+  const [h, g] = m.result.split(':').map(Number);
+  const us = CLUB.test(m.home) ? h : g, them = CLUB.test(m.home) ? g : h;
+  return { cls: us > them ? 'win' : us < them ? 'loss' : '' };
+}
+const group = () => S.data?.teams?.[S.team]?.groups?.[0];
+const myTeams = () => (S.me?.role === 'admin' ? Object.keys(TEAMS) : (S.me?.teams || []).filter((t) => TEAMS[t]));
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function toast(t) { S.toast = t; renderToast(); setTimeout(() => { S.toast = ''; renderToast(); }, 2600); }
+function renderToast() { $('#toast').textContent = S.toast; $('#toast').classList.toggle('on', !!S.toast); }
+
+// Offene Spiele des TCI (aus nuLiga) – im Demo-Modus mit Beispiel-Spieltagen
+function upcomingMatches() {
+  const g = group();
+  const open = (g?.matches || []).filter((m) => (CLUB.test(m.home) || CLUB.test(m.guest)) && !outcome(m))
+    .map((m) => ({ date: isoDay(parseDate(m.date)), label: m.date, opponent: CLUB.test(m.home) ? m.guest : m.home, home: CLUB.test(m.home) }));
+  if (open.length || !S.api.demo) return open;
+  return [
+    { date: '2027-05-09', label: '09.05.2027 09:30', opponent: 'TC Beispielstadt 1', home: true, sample: true },
+    { date: '2027-05-16', label: '16.05.2027 09:30', opponent: 'TC Musterdorf 1', home: false, sample: true },
+  ];
+}
+
+// ------------------------------------------------------------------
+// Darstellung
+// ------------------------------------------------------------------
+async function render() {
+  const teams = myTeams();
+  if (!teams.includes(S.team) && teams.length) S.team = teams[0];
+  $('#teamSwitch').innerHTML = teams.map((id) => `<button data-team="${id}" class="${id === S.team ? 'on' : ''}">${TEAMS[id]}</button>`).join('');
+  $('#teamSwitch').hidden = teams.length < 2;
+  $('#teamSwitch').style.setProperty('--i', Math.max(0, teams.indexOf(S.team)));
+  $('#teamSwitch').style.setProperty('--n', teams.length || 1);
+  $('#who').innerHTML = S.me ? `<button class="avatar" data-go="me" aria-label="Mein Profil">${esc((S.me.name || '?').trim()[0].toUpperCase())}</button>` : '';
+  document.querySelector('[data-tab="admin"]').hidden = S.me?.role !== 'admin';
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  renderDemoBar();
+  const views = { home: viewHome, liga: viewLiga, chat: viewChat, team: viewTeam, admin: viewAdmin, me: viewMe };
+  const html = await (views[S.tab] || viewHome)();
+  const v = $('#view');
+  v.innerHTML = html;
+  if (S.lastTab !== S.tab || S.lastTeam !== S.team) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+  if (v.classList.contains('enter')) countUp(v);
+  S.lastTab = S.tab; S.lastTeam = S.team;
+  if (S.tab === 'chat') { const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; const i = $('#chatInput'); if (i) i.value = S.chatDraft; }
+}
+
+function renderDemoBar() {
+  const bar = $('#demobar');
+  if (!S.api.demo) { bar.hidden = true; return; }
+  bar.hidden = false;
+  S.api.profiles().then((ps) => {
+    bar.innerHTML = `<span>Demo-Modus · Ansicht als</span>
+      <select id="demoUser" aria-label="Ansicht als">${ps.map((p) => `<option value="${p.id}" ${p.id === S.me?.id ? 'selected' : ''}>${esc(p.name)} (${roleName(p.role)})</option>`).join('')}</select>`;
+  });
+}
+const roleName = (r) => ({ admin: 'Admin', captain: 'Captain', player: 'Spieler' }[r] || r);
+
+const HUES = [205, 28, 160, 260, 340, 190, 45, 120];
+function initials(n) { const p = String(n || '?').replace(/\(.*?\)/g, '').split(/[ ,]+/).filter(Boolean); return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase(); }
+function avatar(n, cls = '') { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `<span class="av ${cls}" style="--h:${HUES[h % HUES.length]}" aria-hidden="true">${esc(initials(n))}</span>`; }
+function teamForm() {
+  const g = group(); if (!g) return [];
+  return g.matches.filter((m) => (CLUB.test(m.home) || CLUB.test(m.guest)) && outcome(m)).slice(-5).map((m) => outcome(m).cls);
+}
+function greeting() { const h = new Date().getHours(); return h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'; }
+function daysUntil(d) { const t = new Date(); t.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0); return Math.round((x - t) / 864e5); }
+function rankRing(rank, total) {
+  const pct = total > 1 ? (total - rank) / (total - 1) : 1, C = 2 * Math.PI * 34;
+  return `<svg class="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="ring-bg"/>
+    <circle cx="40" cy="40" r="34" class="ring-fg" style="--dash:${(C * Math.max(pct, .04)).toFixed(1)};--c:${C.toFixed(1)}"/></svg>`;
+}
+
+// ---------- Mikrointeraktionen ----------
+const buzz = (p = 8) => { try { navigator.vibrate?.(p); } catch {} };
+function confetti(el) {
+  const r = el.getBoundingClientRect(), cols = ['#f0a23b', '#ffc46b', '#1f9d6b', '#5fb4e6', '#00517e', '#ffffff'];
+  for (let i = 0; i < 26; i++) {
+    const c = document.createElement('i'); c.className = 'confetti';
+    const a = Math.random() * Math.PI - Math.PI, d = 60 + Math.random() * 110;
+    c.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;background:${cols[i % cols.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d + 60}px;--r:${Math.random() * 720 - 360}deg`;
+    document.body.appendChild(c); setTimeout(() => c.remove(), 1000);
+  }
+}
+function countUp(root) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  root.querySelectorAll('[data-count]').forEach((el) => {
+    const target = el.textContent, nums = target.match(/\d+/g); if (!nums) return;
+    const t0 = performance.now(), dur = 900;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); let i = 0;
+      el.textContent = target.replace(/\d+/g, () => Math.round(+nums[i++] * e)); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+function applyTheme(t) {
+  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+}
+
+function card(title, body, extra = '') { return `<section class="card ${extra}">${title ? `<h2>${title}</h2>` : ''}${body}</section>`; }
+
+function pollCard(p) {
+  const counts = Object.fromEntries(p.options.map((o) => [o, p.votes.filter((v) => v.answer === o)]));
+  const mine = p.votes.find((v) => v.profile_id === S.me.id)?.answer;
+  const canDel = hasRight(S.me, 'polls');
+  return `<div class="poll">
+    <div class="pq">${esc(p.question)}</div>
+    ${p.event_at ? `<div class="muted small">${fmt(p.event_at)}${p.auto ? ' · automatisch jeden Donnerstag' : ''}</div>` : ''}
+    <div class="vote">${p.options.map((o) => `<button class="vbtn ${mine === o ? 'on' : ''} v-${o === 'Ja' ? 'yes' : o === 'Nein' ? 'no' : 'maybe'}" data-vote="${p.id}" data-answer="${esc(o)}"><span>${esc(o)}</span><b>${counts[o].length}</b></button>`).join('')}</div>
+    <div class="pbar" aria-hidden="true">${p.options.map((o) => `<i class="pb-${o === 'Ja' ? 'yes' : o === 'Nein' ? 'no' : 'maybe'}" style="--w:${p.votes.length ? (counts[o].length / p.votes.length * 100).toFixed(1) : 0}%"></i>`).join('')}</div>
+    <div class="avs">${(counts.Ja || []).slice(0, 7).map((v) => avatar(v.name, 'sm')).join('')}<span class="muted small">${(counts.Ja || []).length ? `${counts.Ja.length} dabei` : 'Noch keine Zusagen'}</span></div>
+    <details class="who"><summary>Wer kommt?</summary>
+      ${p.options.map((o) => `<div><span class="muted">${esc(o)}:</span> ${counts[o].map((v) => esc(v.name)).join(', ') || '–'}</div>`).join('')}
+      ${canDel ? `<button class="link danger" data-delpoll="${p.id}">Umfrage löschen</button>` : ''}
+    </details></div>`;
+}
+
+async function viewHome() {
+  let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint();
+  const next = upcomingMatches()[0];
+  const lineups = await S.api.lineups(S.team);
+  if (next) {
+    const lu = lineups.find((l) => l.match_date === next.date && l.published);
+    const roster = lu ? await S.api.roster(S.team) : [];
+    const days = daysUntil(parseDate(next.label));
+    const tci = `<div class="crest"><span class="opp"><img class="cl" src="icons/logo-weiss.png" alt=""></span><span>TC Iffezheim</span></div>`;
+    const opp = `<div class="crest"><span class="opp">${esc(initials(next.opponent.replace(/^(TC|TSG|TV|SV|TuS)\s+/, '').replace(/\s+\d+$/, '')))}</span><span>${esc(next.opponent)}</span></div>`;
+    html += `<section class="board">
+      <div class="board-top"><span class="pill">${next.home ? 'Heimspiel' : 'Auswärts'}</span><span class="cd">${days > 1 ? `in <b data-count>${days}</b> Tagen` : days === 1 ? '<b>Morgen</b>' : days === 0 ? '<b>Heute</b>' : ''}</span></div>
+      <div class="board-vs">${next.home ? tci + '<div class="vsx">vs</div>' + opp : opp + '<div class="vsx">vs</div>' + tci}</div>
+      <div class="board-when">${fmt(parseDate(next.label))}${next.sample ? ' · Beispiel' : ''}</div>
+      <div class="board-lu">${lu ? `<div class="avs">${lu.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank).map((r) => avatar(r.name, 'md')).join('')}</div><span>Aufstellung steht</span>`
+        : '<span>Aufstellung folgt</span>'}<button class="board-btn" data-go="team">Details</button></div>
+    </section>`;
+  }
+  const polls = await S.api.polls(S.team);
+  const canPoll = hasRight(S.me, 'polls');
+  html += card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
+    (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
+      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" placeholder="z. B. Wer kann am Samstag?"></label>
+      <label>Termin<input id="pd" type="datetime-local"></label><button class="btn fill">Umfrage senden</button></form></details>` : ''));
+
+  const msgs = (await S.api.messages(S.team)).filter((m) => m.announcement).slice(-2).reverse();
+  if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
+  const g = group(), me = g?.table.find((r) => CLUB.test(r.team));
+  if (me) {
+    const form = teamForm();
+    html += `<section class="card season"><h2>Saison</h2>
+      <div class="season-row"><div class="rankwrap">${rankRing(me.rank, g.table.length)}<div class="rk"><b data-count>${me.rank}.</b><span>von ${g.table.length}</span></div></div>
+      <div class="season-info"><div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>
+      <div class="form">${form.map((c) => `<i class="f-${c || 'd'}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}<span class="muted small">Form</span></div></div></div>
+      <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
+  }
+  return html;
+}
+
+function installHint() {
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || store.get('tci-hint', 0)) return '';
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  return `<section class="card install"><button class="x" data-hint aria-label="Schließen">×</button><b>Als App aufs Handy:</b> ${ios
+    ? 'In Safari auf <b>Teilen</b> tippen und <b>„Zum Home-Bildschirm“</b> wählen. Nur so kommen Push-Nachrichten an.'
+    : 'Im Browser-Menü <b>„App installieren“</b> wählen.'}</section>`;
+}
+
+function noGroup() {
+  return card('', `<div class="empty"><img src="icons/logo.png" alt=""><p><b>${TEAMS[S.team]}: noch keine Gruppe</b></p>
+    <p class="muted small">Die Mannschaft ist für Sommer 2027 gemeldet. Sobald der Verband die Gruppen veröffentlicht, erscheinen Tabelle und Spielplan hier automatisch.</p></div>`);
+}
+
+function viewLiga() {
+  const g = group();
+  const seg = `<div class="filter"><button class="chip ${S.ligaView === 'table' ? 'on' : ''}" data-liga="table">Tabelle</button><button class="chip ${S.ligaView === 'games' ? 'on' : ''}" data-liga="games">Spiele</button></div>`;
+  if (!g) return seg + noGroup();
+  const head = `<div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>`;
+  if (S.ligaView === 'table') {
+    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''}"><td class="c">${r.rank}</td><td>${esc(r.team)}${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
+      <td class="c">${r.played}</td><td class="c"><b>${esc(r.points)}</b></td><td class="c">${esc(r.matches)}</td></tr>`).join('');
+    return seg + card('', head) + card('', `<table><tr><th class="c">#</th><th>Mannschaft</th><th class="c">Sp</th><th class="c">Pkt</th><th class="c">Matches</th></tr>${rows}</table>`) +
+      `<a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Gruppe auf nuLiga öffnen</a>`;
+  }
+  const list = S.gamesFilter === 'tci' ? g.matches.filter((m) => CLUB.test(m.home) || CLUB.test(m.guest)) : g.matches;
+  return seg + `<div class="filter sub"><button class="chip sm ${S.gamesFilter === 'tci' ? 'on' : ''}" data-filter="tci">Nur TCI</button><button class="chip sm ${S.gamesFilter === 'all' ? 'on' : ''}" data-filter="all">Ganze Gruppe</button></div>` +
+    card('', list.map(matchRow).join(''));
+}
+
+function matchRow(m) {
+  const o = outcome(m), ours = CLUB.test(m.home) || CLUB.test(m.guest);
+  const lbl = o && ours ? `<span class="lbl">${o.cls === 'win' ? 'Sieg' : o.cls === 'loss' ? 'Niederlage' : 'Unentschieden'}</span>` : '';
+  const c = (n) => (CLUB.test(n) ? 'tci' : '');
+  return `<div class="match"><div class="when">${fmt(parseDate(m.date))}</div>
+    <div class="teams"><div class="${c(m.home)}"><span class="ha">H</span>${esc(m.home)}</div><div class="${c(m.guest)}"><span class="ha">G</span>${esc(m.guest)}</div></div>
+    <div class="score">${o ? `<span class="badge ${ours ? o.cls : ''}">${esc(m.result)}</span>${lbl}` : '<span class="badge open">offen</span>'}
+    ${m.report && o ? `<a href="${esc(m.report)}" target="_blank" rel="noopener">Spielbericht</a>` : ''}</div></div>`;
+}
+
+async function viewChat() {
+  const msgs = await S.api.messages(S.team);
+  const canAnn = hasRight(S.me, 'announce');
+  return `<section class="card chat"><h2>Chat ${TEAMS[S.team]}</h2>
+    <div id="chatlist">${msgs.map((m) => `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
+      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
+      ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
+      <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
+    <form id="chatForm" class="chatform">
+      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${TEAMS[S.team]} …"></textarea>
+      <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Als Ankündigung (mit Push an alle)</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
+      <button class="btn fill sm">Senden</button></div></form></section>`;
+}
+
+async function viewTeam() {
+  const seg = `<div class="filter"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button></div>`;
+  const roster = await S.api.roster(S.team);
+  if (S.teamView === 'squad') {
+    const canEdit = hasRight(S.me, 'roster');
+    const list = S.squadFilter === 'squad' ? roster.filter((r) => r.in_squad) : roster;
+    const season = roster[0]?.season || '';
+    return seg + card('', `<div class="muted small">Namentliche Meldung ${esc(season)} aus nuLiga (Badischer Tennisverband). ${S.api.demo ? 'Beispielnamen im Demo-Modus.' : ''}</div>
+      <div class="filter sub"><button class="chip sm ${S.squadFilter === 'squad' ? 'on' : ''}" data-squad="squad">Aktueller Kader (${roster.filter((r) => r.in_squad).length})</button>
+      <button class="chip sm ${S.squadFilter === 'all' ? 'on' : ''}" data-squad="all">Alle gemeldeten (${roster.length})</button></div>
+      ${canEdit ? '<div class="note">Du darfst die Haken setzen: Wer einen Haken hat, gehört zum aktuellen Kader.</div>' : ''}
+      <table class="roster"><tr><th class="c">Rang</th><th>Name</th><th class="c">LK</th><th class="c">Kader</th></tr>
+      ${list.map((r) => `<tr class="${r.in_squad ? '' : 'out'}"><td class="c">${r.rank}</td><td><div class="pl">${avatar(r.name.split(', ').reverse().join(' '))}<div>${esc(r.name)}${r.is_captain_nuliga ? ' <span class="tag">MF</span>' : ''}<div class="muted small">Jg. ${r.birth_year || '–'}</div></div></div></td>
+        <td class="c">${esc(r.lk)}</td><td class="c">${canEdit ? `<input type="checkbox" class="big" data-squadid="${r.id}" ${r.in_squad ? 'checked' : ''} aria-label="Im Kader">` : r.in_squad ? '✓' : ''}</td></tr>`).join('')}</table>`) ;
+  }
+  // Aufstellung
+  const matches = upcomingMatches();
+  const lineups = await S.api.lineups(S.team);
+  const canEdit = hasRight(S.me, 'lineup');
+  if (!matches.length) return seg + card('Aufstellung', '<p class="muted">Kein offener Spieltag. Sobald der Spielplan 2027 da ist, kann hier aufgestellt werden.</p>');
+  const sel = S.lineupMatch && matches.find((m) => m.date === S.lineupMatch) || matches[0];
+  const lu = lineups.find((l) => l.match_date === sel.date);
+  const size = CFG.LINEUP_SIZE?.[S.team] || 4;
+  const squad = roster.filter((r) => r.in_squad);
+  if (!S.draft || S.draft.date !== sel.date) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '' };
+  const chosen = S.draft.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank);
+  const tabs = `<div class="filter sub">${matches.map((m) => `<button class="chip sm ${m.date === sel.date ? 'on' : ''}" data-lmatch="${m.date}">${esc(m.label.slice(0, 6))} ${esc(m.opponent.replace(/^TC |^TSG |^TV /, '').slice(0, 14))}</button>`).join('')}</div>`;
+  const headline = `<div class="muted small">${fmt(parseDate(sel.label))}${sel.sample ? ' · Beispiel-Spieltag' : ''}</div><div class="vs">${sel.home ? 'Heim' : 'Auswärts'} gegen <b>${esc(sel.opponent)}</b></div>`;
+  if (!canEdit) {
+    return seg + tabs + card('Aufstellung', headline + (lu?.published
+      ? `<ol class="lineup">${lu.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank).map((r) => `<li>${esc(r.name)} <span class="muted small">LK ${esc(r.lk)}</span></li>`).join('')}</ol>${lu.note ? `<p>${esc(lu.note)}</p>` : ''}`
+      : '<p class="muted">Der Captain hat die Aufstellung noch nicht veröffentlicht.</p>'));
+  }
+  return seg + tabs + card('Aufstellung festlegen', headline + `
+    <div class="note">${chosen.length}/${size} gewählt. Die Reihenfolge ergibt sich aus der nuLiga-Rangliste.${lu?.published ? ' <b>Veröffentlicht.</b>' : ''}</div>
+    <ol class="lineup">${chosen.map((r) => `<li>${esc(r.name)} <span class="muted small">LK ${esc(r.lk)}</span></li>`).join('') || '<li class="muted">Noch niemand gewählt</li>'}</ol>
+    <div class="pick">${squad.map((r) => `<label class="check ${S.draft.players.includes(r.id) ? 'sel' : ''}"><input type="checkbox" data-pick="${r.id}" ${S.draft.players.includes(r.id) ? 'checked' : ''}> ${r.rank}. ${esc(r.name)}</label>`).join('')}</div>
+    <label>Hinweis für die Mannschaft<input id="luNote" maxlength="200" value="${esc(S.draft.note)}" placeholder="z. B. Treffpunkt 8:45 Uhr an der Anlage"></label>
+    <div class="row2"><button class="btn" data-savelu="0">Entwurf speichern</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
+}
+
+async function viewAdmin() {
+  if (S.me.role !== 'admin') return card('', '<p>Nur für Admins.</p>');
+  const ps = await S.api.profiles();
+  const pending = ps.filter((p) => !p.approved);
+  const row = (p) => `<div class="user">
+    <div class="uh"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.email || '')}</span></div>
+    ${!p.approved ? `<button class="btn fill sm" data-approve="${p.id}">Freischalten</button>` : ''}
+    <div class="grid2">
+      <label>Rolle<select data-role="${p.id}" ${p.id === S.me.id ? 'disabled' : ''}>${['player', 'captain', 'admin'].map((r) => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${roleName(r)}</option>`).join('')}</select></label>
+      <div><span class="lab">Mannschaften</span>${Object.entries(TEAMS).map(([id, n]) => `<label class="check"><input type="checkbox" data-uteam="${p.id}" value="${id}" ${(p.teams || []).includes(id) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+    </div>
+    ${p.role === 'player' ? `<div class="rights"><span class="lab">Zusätzliche Rechte</span>${RIGHTS.map(([k, n]) => `<label class="check"><input type="checkbox" data-right="${p.id}" value="${k}" ${p[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div>`
+      : `<div class="muted small">${p.role === 'admin' ? 'Admin: darf alles.' : 'Captain: darf Ankündigungen, Umfragen, Aufstellung und Kader.'}</div>`}
+  </div>`;
+  return (pending.length ? card(`Neue Anmeldungen (${pending.length})`, pending.map(row).join('')) : '') +
+    card('Rechte verwalten', `<p class="muted small">Hier legst du fest, wer was darf. Captains dürfen automatisch alles rund um ihre Mannschaft. Spielern kannst du einzelne Rechte geben.</p>` +
+      ps.filter((p) => p.approved).map(row).join(''));
+}
+
+function viewMe() {
+  return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
+    <button class="btn" data-savename>Name speichern</button>
+    <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
+    card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
+      ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
+      ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
+      `<button data-theme="${k}" class="${(store.get('tci-theme', 'auto')) === k ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${p}</svg>${n}</button>`).join('')}</div>`) +
+    card('Push-Nachrichten', `<p class="muted small">Benachrichtigung bei Umfragen (z. B. Donnerstag fürs Freitagstraining), Ankündigungen und Aufstellungen.
+      Auf dem iPhone geht das nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).</p>
+      <button class="btn fill" data-push>Push-Nachrichten aktivieren</button>`) +
+    (S.api.demo ? card('Demo', '<button class="btn" data-resetdemo>Demo-Daten zurücksetzen</button>') : card('', '<button class="btn" data-logout>Abmelden</button>'));
+}
+
+function viewLogin(sent) {
+  return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim"><h2>Anmelden</h2>
+    ${sent ? `<p>Wir haben dir einen Anmelde-Link an <b>${esc(sent)}</b> geschickt. Öffne die E-Mail auf diesem Handy und tippe auf den Link.</p>`
+      : `<p class="muted">Ohne Passwort: Du bekommst einen Link per E-Mail. Neue Nutzer schaltet der Admin frei.</p>
+      <form id="loginForm"><label>Name<input id="ln" required maxlength="60" autocomplete="name"></label>
+      <label>E-Mail<input id="le" type="email" required autocomplete="email"></label><button class="btn fill">Link anfordern</button></form>`}</section>`;
+}
+function viewPending() {
+  return card('Fast geschafft', '<p>Dein Zugang muss noch vom Admin freigeschaltet werden. Du bekommst Bescheid, sobald es losgehen kann.</p><button class="btn" data-logout>Abmelden</button>');
+}
+
+// ------------------------------------------------------------------
+// Ereignisse
+// ------------------------------------------------------------------
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button, [data-hint]'); if (!b) return;
+  const d = b.dataset;
+  if (d.tab || d.team || d.liga || d.teamview) buzz(6);
+  try {
+    if (d.team) { S.team = d.team; store.set('tci-team', S.team); S.draft = null; return render(); }
+    if (d.go === 'team') S.teamView = 'lineup';
+    if (d.tab || d.go) { S.tab = d.tab || d.go; store.set('tci-tab', S.tab); history.replaceState(null, '', '#' + S.tab); window.scrollTo(0, 0); return render(); }
+    if (d.liga) { S.ligaView = d.liga; return render(); }
+    if (d.filter) { S.gamesFilter = d.filter; return render(); }
+    if (d.teamview) { S.teamView = d.teamview; return render(); }
+    if (d.squad) { S.squadFilter = d.squad; return render(); }
+    if (d.lmatch) { S.lineupMatch = d.lmatch; S.draft = null; return render(); }
+    if ('hint' in d) { store.set('tci-hint', 1); b.closest('.install').remove(); return; }
+    if (d.vote) {
+      buzz(d.answer === 'Ja' ? [10, 40, 18] : 10);
+      if (d.answer === 'Ja') confetti(b);
+      await S.api.vote(+d.vote, d.answer); toast(d.answer === 'Ja' ? 'Super, du bist dabei!' : 'Danke, gespeichert'); await render();
+      document.querySelector(`[data-vote="${d.vote}"][data-answer="${d.answer}"]`)?.classList.add('pulse'); return;
+    }
+    if (d.theme) { store.set('tci-theme', d.theme); applyTheme(d.theme); buzz(); return render(); }
+    if (d.delpoll) { await S.api.deletePoll(+d.delpoll); return render(); }
+    if (d.delmsg) { await S.api.deleteMessage(+d.delmsg); return render(); }
+    if (d.approve) { await S.api.updateProfile(d.approve, { approved: true }); toast('Freigeschaltet'); return render(); }
+    if (d.savelu) {
+      const size = CFG.LINEUP_SIZE?.[S.team] || 4;
+      if (d.savelu === '1' && S.draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
+      const m = upcomingMatches().find((x) => x.date === S.draft.date);
+      await S.api.saveLineup({ team: S.team, match_date: S.draft.date, opponent: m?.opponent || '', home: !!m?.home, players: S.draft.players, note: $('#luNote').value, published: d.savelu === '1' });
+      toast(d.savelu === '1' ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht' : 'Entwurf gespeichert'); S.draft = null; return render();
+    }
+    if ('savename' in d) { await S.api.updateProfile(S.me.id, { name: $('#myName').value.trim() || S.me.name }); S.me = await S.api.session(); toast('Gespeichert'); return render(); }
+    if ('push' in d) {
+      const r = await S.api.enablePush();
+      return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
+    }
+    if ('logout' in d) return S.api.signOut();
+    if ('resetdemo' in d) return S.api.resetDemo();
+  } catch (err) { toast('Fehler: ' + err.message); }
+});
+
+document.addEventListener('change', async (e) => {
+  const t = e.target, d = t.dataset;
+  try {
+    if (t.id === 'demoUser') { S.api.switchUser(t.value); S.me = await S.api.session(); S.draft = null; if (S.tab === 'admin' && S.me.role !== 'admin') S.tab = 'home'; return render(); }
+    if (d.squadid) { await S.api.setSquad(+d.squadid, t.checked); return render(); }
+    if (d.pick) {
+      const id = +d.pick, size = CFG.LINEUP_SIZE?.[S.team] || 4;
+      S.draft.note = $('#luNote')?.value || S.draft.note;
+      if (t.checked && S.draft.players.length >= size) { t.checked = false; return toast(`Maximal ${size} Spieler`); }
+      S.draft.players = t.checked ? [...S.draft.players, id] : S.draft.players.filter((x) => x !== id);
+      return render();
+    }
+    if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
+    if (d.uteam) {
+      const p = (await S.api.profiles()).find((x) => x.id === d.uteam);
+      const teams = new Set(p.teams || []); t.checked ? teams.add(t.value) : teams.delete(t.value);
+      await S.api.updateProfile(d.uteam, { teams: [...teams] }); return;
+    }
+    if (d.right) { await S.api.updateProfile(d.right, { [t.value]: t.checked }); toast('Recht ' + (t.checked ? 'vergeben' : 'entzogen')); return; }
+  } catch (err) { toast('Fehler: ' + err.message); render(); }
+});
+
+document.addEventListener('input', (e) => { if (e.target.id === 'chatInput') S.chatDraft = e.target.value; });
+
+document.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    if (f.id === 'chatForm') {
+      const body = $('#chatInput').value.trim(); if (!body) return;
+      await S.api.send(S.team, body, !!$('#annBox')?.checked); S.chatDraft = '';
+      if ($('#annBox')?.checked) toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht');
+      return render();
+    }
+    if (f.id === 'pollForm') {
+      const dt = $('#pd').value; await S.api.createPoll(S.team, $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
+      toast('Umfrage gesendet'); return render();
+    }
+    if (f.id === 'loginForm') { const email = $('#le').value.trim(); await S.api.signIn(email, $('#ln').value.trim()); $('#view').innerHTML = viewLogin(email); }
+  } catch (err) { toast('Fehler: ' + err.message); }
+});
+
+// Kopf: fixiert, Platzhalter hält die volle Höhe -> Inhalt springt nie, keine Rückkopplung
+const hdr = document.querySelector('header');
+let ticking = false, shrunk = false, settleT = 0;
+function measureHeader() {
+  if (shrunk || settleT) return;
+  document.documentElement.style.setProperty('--hdr', hdr.offsetHeight + 'px');
+}
+if ('ResizeObserver' in window) new ResizeObserver(measureHeader).observe(hdr); else window.addEventListener('resize', measureHeader);
+function onScroll() {
+  ticking = false;
+  const y = window.scrollY;
+  const next = shrunk ? y > 12 : y > 64;          // Hysterese: kein Hin-und-her-Schalten
+  if (next === shrunk) return;
+  shrunk = next;
+  document.body.classList.toggle('scrolled', shrunk);
+  clearTimeout(settleT);
+  settleT = setTimeout(() => { settleT = 0; measureHeader(); }, 450);
+}
+window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+measureHeader();
+
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab) { S.tab = t; render(); } });
+
+// ------------------------------------------------------------------
+// Start
+// ------------------------------------------------------------------
+(async function init() {
+  if (LIVE && !window.supabase) {
+    await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  }
+  S.api = LIVE ? liveApi() : demoApi();
+  S.data = await loadJSON('data.json', 'seed-data');
+  S.me = await S.api.session();
+  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
+  if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
+  S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
+  await render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+}

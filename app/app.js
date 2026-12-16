@@ -107,6 +107,16 @@ function demoApi() {
   function ago(h) { return new Date(Date.now() - h * 3600e3).toISOString(); }
 }
 
+// Nächstes Freitagstraining (18 Uhr). Freitags vor 18 Uhr ist es heute.
+function trainingDate() {
+  const d = new Date(); const add = (5 - d.getDay() + 7) % 7;
+  d.setDate(d.getDate() + (add === 0 && d.getHours() >= 18 ? 7 : add)); d.setHours(18, 0, 0, 0); return d;
+}
+function trainingQuestion() { return 'Wer ist beim Training dabei?'; } // Datum steht darunter (Termin)
+function trainingLocal() {
+  const d = trainingDate(), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T18:00`;
+}
 function nextFriday() {
   const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); d.setHours(18, 0, 0, 0); return d.toISOString();
 }
@@ -364,8 +374,9 @@ async function viewHome() {
   const canPoll = hasRight(S.me, 'polls');
   html += card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
     (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
-      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" placeholder="z. B. Wer kann am Samstag?"></label>
-      <label>Termin<input id="pd" type="datetime-local"></label><button class="btn fill">Umfrage senden</button></form></details>` : ''));
+      <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
+      <label>Termin<input id="pd" type="datetime-local" value="${trainingLocal()}"></label>
+      <p class="muted small">Vorausgefüllt mit dem nächsten Freitagstraining. Einfach ändern, wenn es um etwas anderes geht.</p><button class="btn fill">Umfrage senden</button></form></details>` : ''));
 
   const msgs = (await S.api.messages(S.team)).filter((m) => m.announcement).slice(-2).reverse();
   if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));

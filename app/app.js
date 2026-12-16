@@ -87,7 +87,7 @@ function demoApi() {
     },
     async deletePoll(id) { db.polls = db.polls.filter((p) => p.id !== id); save(); fire(); },
     async messages(team) {
-      return db.messages.filter((m) => m.team === team || m.team === 'alle')
+      return db.messages.filter((m) => m.team === team)
         .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht' }));
     },
     async send(team, body, announcement) {
@@ -180,7 +180,7 @@ function liveApi() {
     async createPoll(team, question, event_at) { ok(await sb.from('polls').insert({ team, question, event_at, created_by: meId })); },
     async deletePoll(id) { ok(await sb.from('polls').delete().eq('id', id)); },
     async messages(team) {
-      const rows = ok(await sb.from('messages').select('*').in('team', [team, 'alle']).order('created_at', { ascending: false }).limit(200));
+      const rows = ok(await sb.from('messages').select('*').eq('team', team).order('created_at', { ascending: false }).limit(200));
       return rows.reverse().map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht' }));
     },
     async send(team, body, announcement) { ok(await sb.from('messages').insert({ team, body, announcement, profile_id: meId })); },
@@ -208,7 +208,7 @@ const S = {
   api: null, me: null, data: null,
   team: store.get('tci-team', 'h30'),
   tab: (location.hash || '').slice(1) || store.get('tci-tab', 'home'),
-  ligaView: 'table', teamView: 'squad', chatTo: 'team', gamesFilter: 'tci', squadFilter: 'squad',
+  ligaView: 'table', teamView: 'squad', chatTo: null, gamesFilter: 'tci', squadFilter: 'squad',
   lineupMatch: null, draft: null, chatDraft: '', toast: '',
 };
 
@@ -380,9 +380,9 @@ async function viewHome() {
       <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
   }
   // Offene Umfrage, bei der ich noch nicht abgestimmt habe -> kurzer Hinweis, Abstimmen im Chat
-  const open = (await S.api.polls(S.team)).filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && !(p.votes || []).some((v) => v.profile_id === S.me.id));
-  if (open.length) html += `<button class="card polltease" data-tab="chat"><span class="pt-dot"></span><span><b>${open.length === 1 ? esc(open[0].question) : open.length + ' offene Umfragen'}</b><span class="muted small">Jetzt im Chat abstimmen</span></span><span class="pt-go">›</span></button>`;
-  const msgs = (await S.api.messages(S.team)).filter((m) => m.announcement).slice(-2).reverse();
+  const open = [...await S.api.polls(S.team), ...await S.api.polls('alle')].filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && !(p.votes || []).some((v) => v.profile_id === S.me.id));
+  if (open.length) html += `<button class="card polltease" data-tab="chat" data-scope="${open[0].team}"><span class="pt-dot"></span><span><b>${open.length === 1 ? esc(open[0].question) : open.length + ' offene Umfragen'}</b><span class="muted small">Jetzt im Chat abstimmen</span></span><span class="pt-go">›</span></button>`;
+  const msgs = [...await S.api.messages(S.team), ...await S.api.messages('alle')].filter((m) => m.announcement).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).slice(-2).reverse();
   if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
   return html;
 }
@@ -477,8 +477,11 @@ function showSheet(html) {
 }
 function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.body.classList.remove('sheet-open'); }
 
+function chatScopes() { return [...(S.me.teams || []).filter((t) => TEAMS[t]), 'alle']; }
+function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = S.team; return S.chatTo; }
+function scopeName(t) { return t === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[t]; }
 async function pollsSection() {
-  const polls = await S.api.polls(S.team);
+  const polls = await S.api.polls(chatScope());
   const canPoll = hasRight(S.me, 'polls');
   return card('Umfragen', (polls.length ? polls.slice(0, 3).map(pollCard).join('') : '<p class="muted">Keine offene Umfrage.</p>') +
     (canPoll ? `<details class="newpoll"><summary class="btn">+ Neue Umfrage</summary>
@@ -489,17 +492,18 @@ async function pollsSection() {
 }
 
 async function viewChat() {
+  const sc = chatScope();
+  const bar = `<div class="filter scope">${chatScopes().map((t) => `<button class="chip ${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</button>`).join('')}</div>`;
   const pollsHtml = await pollsSection();
-  const msgs = await S.api.messages(S.team);
+  const msgs = await S.api.messages(sc);
   const canAnn = hasRight(S.me, 'announce');
-  return pollsHtml + `<section class="card chat"><h2>Chat ${TEAMS[S.team]}</h2>
+  return bar + pollsHtml + `<section class="card chat"><h2>Chat</h2>
     <div id="chatlist">${msgs.map((m) => `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
-      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}${m.team === 'alle' ? ' <span class="both">an beide</span>' : ''}
+      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
     <form id="chatForm" class="chatform">
-      <div class="to"><span class="muted small">An:</span><button type="button" class="chip sm ${S.chatTo !== 'alle' ? 'on' : ''}" data-chatto="team">${TEAMS[S.team]}</button><button type="button" class="chip sm ${S.chatTo === 'alle' ? 'on' : ''}" data-chatto="alle">Beide Mannschaften</button></div>
-      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${S.chatTo === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[S.team]} …">${esc(S.chatDraft || '')}</textarea>
+      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${scopeName(sc)} …">${esc(S.chatDraft || '')}</textarea>
       <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Als Ankündigung (mit Push an alle)</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
       <button class="btn fill sm">Senden</button></div></form></section>`;
 }
@@ -603,9 +607,9 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
-    if (d.team) { S.team = d.team; store.set('tci-team', S.team); S.draft = null; return render(); }
+    if (d.team) { S.team = d.team; S.chatTo = d.team; store.set('tci-team', S.team); S.draft = null; return render(); }
     if (d.go === 'team') S.teamView = 'lineup';
-    if (d.tab || d.go) { S.tab = d.tab || d.go; store.set('tci-tab', S.tab); history.replaceState(null, '', '#' + S.tab); window.scrollTo(0, 0); return render(); }
+    if (d.tab || d.go) { if (d.scope) S.chatTo = d.scope; S.tab = d.tab || d.go; store.set('tci-tab', S.tab); history.replaceState(null, '', '#' + S.tab); window.scrollTo(0, 0); return render(); }
     if (d.liga) { S.ligaView = d.liga; return render(); }
     if (d.filter) { S.gamesFilter = d.filter; return render(); }
     if (d.teamview) { S.teamView = d.teamview; return render(); }
@@ -635,7 +639,7 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
-    if (d.chatto) { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = d.chatto; buzz(6); await render(); $('#chatInput')?.focus(); return; }
+    if (d.chatto) { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = d.chatto; buzz(6); await render(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
     if ('closesheet' in d) return closeSheet();
     if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); $('#le')?.focus(); return; }
@@ -679,12 +683,12 @@ document.addEventListener('submit', async (e) => {
   try {
     if (f.id === 'chatForm') {
       const body = $('#chatInput').value.trim(); if (!body) return;
-      await S.api.send(S.chatTo === 'alle' ? 'alle' : S.team, body, !!$('#annBox')?.checked); S.chatDraft = '';
+      await S.api.send(chatScope(), body, !!$('#annBox')?.checked); S.chatDraft = '';
       if ($('#annBox')?.checked) toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht');
       return render();
     }
     if (f.id === 'pollForm') {
-      const dt = $('#pd').value; await S.api.createPoll(S.team, $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
+      const dt = $('#pd').value; await S.api.createPoll(chatScope(), $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
       toast('Umfrage gesendet'); return render();
     }
     if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }

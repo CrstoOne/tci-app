@@ -137,6 +137,22 @@ function liveApi() {
       ok(r);
     },
     async signOut() { await sb.auth.signOut(); location.reload(); },
+    async login(email, password) {
+      const r = await sb.auth.signInWithPassword({ email, password });
+      if (r.error && /invalid/i.test(r.error.message)) throw new Error('E-Mail oder Passwort falsch');
+      ok(r);
+    },
+    async register(email, password, name) {
+      const r = await sb.auth.signUp({ email, password, options: { data: { name } } });
+      if (r.error && /registered|exists/i.test(r.error.message)) throw new Error('Diese E-Mail ist schon registriert. Bitte „Anmelden“ nutzen.');
+      ok(r);
+      if (!r.data.session) throw new Error('Registrierung braucht noch eine Bestätigung per Mail. Bitte beim Admin melden.');
+    },
+    async changePassword(password) { ok(await sb.auth.updateUser({ password })); },
+    async resetPassword(userId) {
+      const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: userId } });
+      if (error) throw new Error(error.message); return data.password;
+    },
     async profiles() { return ok(await sb.from('profiles').select('*').order('name')); },
     async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
     async roster(team) {
@@ -470,6 +486,7 @@ async function viewAdmin() {
     </div>
     ${p.role === 'player' ? `<div class="rights"><span class="lab">Zusätzliche Rechte</span>${RIGHTS.map(([k, n]) => `<label class="check"><input type="checkbox" data-right="${p.id}" value="${k}" ${p[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div>`
       : `<div class="muted small">${p.role === 'admin' ? 'Admin: darf alles.' : 'Captain: darf Ankündigungen, Umfragen, Aufstellung und Kader.'}</div>`}
+    ${!S.api.demo && p.id !== S.me.id ? `<button class="btn sm" data-resetpw="${p.id}" data-resetname="${esc(p.name)}">Passwort zurücksetzen</button><div class="muted small" id="pw-${p.id}"></div>` : ''}
   </div>`;
   return (pending.length ? card(`Neue Anmeldungen (${pending.length})`, pending.map(row).join('')) : '') +
     card('Rechte verwalten', `<p class="muted small">Hier legst du fest, wer was darf. Captains dürfen automatisch alles rund um ihre Mannschaft. Spielern kannst du einzelne Rechte geben.</p>` +
@@ -480,6 +497,7 @@ function viewMe() {
   return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
     <button class="btn" data-savename>Name speichern</button>
     <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
+    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
       ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
@@ -490,15 +508,16 @@ function viewMe() {
     (S.api.demo ? card('Demo', '<button class="btn" data-resetdemo>Demo-Daten zurücksetzen</button>') : card('', '<button class="btn" data-logout>Abmelden</button>'));
 }
 
-function viewLogin(sent) {
-  return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim"><h2>Anmelden</h2>
-    ${sent ? `<p>Wir haben dir einen <b>6-stelligen Code</b> an <b>${esc(sent)}</b> geschickt. Tippe ihn hier ein:</p>
-      <form id="codeForm"><input id="lc" class="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,8}" maxlength="8" required placeholder="123456" aria-label="Code aus der E-Mail">
-      <button class="btn fill">Anmelden</button></form>
-      <p class="muted small">Keine Mail? Schau im Spam-Ordner nach. <a href="#" data-relogin>Andere Adresse / neuen Code</a></p>`
-      : `<p class="muted">Ohne Passwort: Du bekommst einen Code per E-Mail. Neue Nutzer schaltet der Admin frei.</p>
-      <form id="loginForm"><label>Name<input id="ln" required maxlength="60" autocomplete="name"></label>
-      <label>E-Mail<input id="le" type="email" required autocomplete="email"></label><button class="btn fill">Code anfordern</button></form>`}</section>`;
+function viewLogin(mode = 'login') {
+  const reg = mode === 'register';
+  return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim"><h2>${reg ? 'Registrieren' : 'Anmelden'}</h2>
+    <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
+      ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
+      <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
+      <label>Passwort<input id="lp" type="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}" ${reg ? 'placeholder="mindestens 6 Zeichen"' : ''}></label>
+      <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
+    <p class="muted small">${reg ? 'Schon registriert? <a href="#" data-loginmode="login">Anmelden</a><br>Neue Nutzer schaltet der Admin frei.'
+      : 'Neu hier? <a href="#" data-loginmode="register">Registrieren</a><br>Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
 }
 function viewPending() {
   return card('Fast geschafft', '<p>Dein Zugang muss noch vom Admin freigeschaltet werden. Du bekommst Bescheid, sobald es losgehen kann.</p><button class="btn" data-logout>Abmelden</button>');
@@ -508,7 +527,7 @@ function viewPending() {
 // Ereignisse
 // ------------------------------------------------------------------
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest('button, [data-hint], [data-relogin]'); if (!b) return;
+  const b = e.target.closest('button, [data-hint], [data-loginmode]'); if (!b) return;
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
@@ -544,7 +563,13 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
-    if ('relogin' in d) { e?.preventDefault?.(); localStorage.removeItem('tci-pending-login'); $('#view').innerHTML = viewLogin(); return; }
+    if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); $('#le')?.focus(); return; }
+    if (d.resetpw) {
+      if (!confirm('Neues vorläufiges Passwort für ' + d.resetname + ' erzeugen?')) return;
+      const pw = await S.api.resetPassword(d.resetpw);
+      $('#pw-' + d.resetpw).innerHTML = `Vorläufiges Passwort: <b class="mono">${esc(pw)}</b><br>Gib es ${esc(d.resetname)} weiter. Unter „Ich“ lässt es sich ändern.`;
+      return;
+    }
     if ('resetdemo' in d) return S.api.resetDemo();
   } catch (err) { toast('Fehler: ' + err.message); }
 });
@@ -587,8 +612,9 @@ document.addEventListener('submit', async (e) => {
       const dt = $('#pd').value; await S.api.createPoll(S.team, $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);
       toast('Umfrage gesendet'); return render();
     }
-    if (f.id === 'loginForm') { const email = $('#le').value.trim(); await S.api.signIn(email, $('#ln').value.trim()); localStorage.setItem('tci-pending-login', email); $('#view').innerHTML = viewLogin(email); $('#lc')?.focus(); }
-    if (f.id === 'codeForm') { const email = localStorage.getItem('tci-pending-login'); await S.api.verify(email, $('#lc').value.replace(/\D/g, '')); localStorage.removeItem('tci-pending-login'); location.reload(); }
+    if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }
+    if (f.id === 'registerForm') { await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }
+    if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; toast('Passwort geändert'); }
   } catch (err) { toast('Fehler: ' + err.message); }
 });
 
@@ -625,8 +651,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   S.api = LIVE ? liveApi() : demoApi();
   S.data = await loadJSON('data.json', 'seed-data');
   S.me = await S.api.session();
-  if (S.me) localStorage.removeItem('tci-pending-login');
-  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(LIVE ? localStorage.getItem('tci-pending-login') : null); return; }
+  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
   if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
   await render();

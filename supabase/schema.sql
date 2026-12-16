@@ -1,8 +1,8 @@
 -- TCI Mannschafts-App: Datenbank für Supabase (kostenloser Plan reicht).
--- Im Supabase-Dashboard unter "SQL Editor" komplett einfügen und ausführen.
+-- Wurde am 16.12.2026 als Migration eingespielt (Supabase-Projekt syrvjqcovapokaslhubo).
 
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+-- pg_net wird unten im Schema "extensions" angelegt
 
 -- ---------- Nutzer & Rechte ----------
 -- Rollen: admin (du), captain, player. Zusätzlich einzelne Rechte, die der Admin vergeben kann.
@@ -169,20 +169,34 @@ create policy "Eigenes Push-Abo" on public.push_subscriptions for all using (pro
 alter publication supabase_realtime add table public.messages, public.poll_votes, public.polls;
 
 -- ---------- Push bei neuen Ankündigungen, Umfragen und Aufstellungen ----------
--- Ruft die Edge Function "send-push" auf. URL und Schlüssel werden unten einmalig gesetzt.
+-- Ruft die Edge Function "send-push" auf. Abgesichert über ein Zufalls-Geheimnis,
+-- das nur in der Datenbank (Vault) liegt und hier automatisch erzeugt wird.
 create table public.settings (key text primary key, value text not null);
 alter table public.settings enable row level security;  -- nur Server-Zugriff
+insert into public.settings values ('push_function_url', 'https://syrvjqcovapokaslhubo.supabase.co/functions/v1/send-push')
+  on conflict (key) do update set value = excluded.value;
+select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'push_secret', 'Absicherung DB -> send-push')
+  where not exists (select 1 from vault.secrets where name = 'push_secret');
+
+-- Die Edge Function prüft damit, ob ein Aufruf wirklich aus der Datenbank kommt.
+create or replace function public.check_push_secret(s text) returns boolean
+language sql security definer set search_path = public as $$
+  select exists (select 1 from vault.decrypted_secrets where name = 'push_secret' and decrypted_secret = s);
+$$;
+revoke all on function public.check_push_secret(text) from public, anon, authenticated;
+grant execute on function public.check_push_secret(text) to service_role;
 
 create or replace function public.notify(p_team text, p_title text, p_body text, p_url text default './')
 returns void language plpgsql security definer set search_path = public as $$
 declare fn_url text := (select value from settings where key = 'push_function_url');
-        fn_key text := (select value from settings where key = 'service_role_key');
+        fn_key text := (select decrypted_secret from vault.decrypted_secrets where name = 'push_secret');
 begin
-  if fn_url is null then return; end if;
+  if fn_url is null or fn_key is null then return; end if;
   perform net.http_post(url := fn_url,
-    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||fn_key),
+    headers := jsonb_build_object('Content-Type','application/json','x-push-secret',fn_key),
     body := jsonb_build_object('team',p_team,'title',p_title,'body',p_body,'url',p_url));
 end $$;
+revoke all on function public.notify(text,text,text,text) from public, anon, authenticated;
 
 create or replace function public.on_message() returns trigger language plpgsql security definer set search_path = public as $$
 begin
@@ -218,3 +232,19 @@ begin
 end $$;
 -- Donnerstag 10:00 Uhr deutscher Zeit (pg_cron rechnet in UTC: 9 Uhr Winter / 8 Uhr Sommer -> wir nehmen 9 UTC)
 select cron.schedule('training-poll', '0 9 * * 4', $$select public.weekly_training_poll()$$);
+
+-- Interne Funktionen nicht über die öffentliche API aufrufbar machen
+revoke all on function public.weekly_training_poll() from public, anon, authenticated;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.on_lineup() from public, anon, authenticated;
+revoke all on function public.on_message() from public, anon, authenticated;
+revoke all on function public.on_poll() from public, anon, authenticated;
+revoke all on function public.protect_rights() from public, anon, authenticated;
+revoke all on function public.has_right(text) from public, anon;
+revoke all on function public.is_admin() from public, anon;
+revoke all on function public.is_member() from public, anon;
+revoke all on function public.me() from public, anon;
+grant execute on function public.has_right(text), public.is_admin(), public.is_member(), public.me() to authenticated;
+-- pg_net gehört in das Schema "extensions"
+drop extension if exists pg_net;
+create extension pg_net schema extensions;

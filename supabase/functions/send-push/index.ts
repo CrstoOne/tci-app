@@ -1,23 +1,31 @@
 // Supabase Edge Function: verschickt Web-Push-Nachrichten an alle Geräte eines Teams.
-// Aufruf kommt aus der Datenbank (Funktion public.notify).
+// Aufruf kommt aus der Datenbank (Funktion public.notify), geprüft über das Vault-Geheimnis push_secret.
 // Benötigte Secrets (Supabase -> Edge Functions -> Secrets):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (z. B. mailto:deine@adresse.de)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-webpush.setVapidDetails(
-  Deno.env.get("VAPID_SUBJECT")!,
-  Deno.env.get("VAPID_PUBLIC_KEY")!,
-  Deno.env.get("VAPID_PRIVATE_KEY")!,
-);
+let vapidReady = false;
+function setupVapid() {
+  if (vapidReady) return;
+  webpush.setVapidDetails(
+    Deno.env.get("VAPID_SUBJECT") ?? "mailto:admin@example.com",
+    Deno.env.get("VAPID_PUBLIC_KEY")!,
+    Deno.env.get("VAPID_PRIVATE_KEY")!,
+  );
+  vapidReady = true;
+}
 
 Deno.serve(async (req) => {
-  const auth = req.headers.get("Authorization") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  if (auth !== `Bearer ${serviceKey}`) return new Response("forbidden", { status: 403 });
-
-  const { team, title, body, url } = await req.json();
   const db = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey);
+  // Nur Aufrufe aus der Datenbank (public.notify) mit dem Vault-Geheimnis zulassen
+  const secret = req.headers.get("x-push-secret") ?? "";
+  const { data: ok } = await db.rpc("check_push_secret", { s: secret });
+  if (!secret || ok !== true) return new Response("forbidden", { status: 403 });
+
+  setupVapid();
+  const { team, title, body, url } = await req.json();
 
   // Alle freigeschalteten Nutzer des Teams (team "alle" = jeder)
   let q = db.from("profiles").select("id").eq("approved", true);

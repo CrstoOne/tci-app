@@ -198,7 +198,7 @@ const S = {
   api: null, me: null, data: null,
   team: store.get('tci-team', 'h30'),
   tab: (location.hash || '').slice(1) || store.get('tci-tab', 'home'),
-  ligaView: 'table', teamView: 'squad', gamesFilter: 'tci', squadFilter: 'squad',
+  ligaView: 'table', teamView: 'squad', chatTo: 'team', gamesFilter: 'tci', squadFilter: 'squad',
   lineupMatch: null, draft: null, chatDraft: '', toast: '',
 };
 
@@ -476,11 +476,12 @@ async function viewChat() {
   const canAnn = hasRight(S.me, 'announce');
   return `<section class="card chat"><h2>Chat ${TEAMS[S.team]}</h2>
     <div id="chatlist">${msgs.map((m) => `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
-      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
+      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}${m.team === 'alle' ? ' <span class="both">an beide</span>' : ''}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
     <form id="chatForm" class="chatform">
-      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${TEAMS[S.team]} …"></textarea>
+      <div class="to"><span class="muted small">An:</span><button type="button" class="chip sm ${S.chatTo !== 'alle' ? 'on' : ''}" data-chatto="team">${TEAMS[S.team]}</button><button type="button" class="chip sm ${S.chatTo === 'alle' ? 'on' : ''}" data-chatto="alle">Beide Mannschaften</button></div>
+      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${S.chatTo === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[S.team]} …">${esc(S.chatDraft || '')}</textarea>
       <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Als Ankündigung (mit Push an alle)</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
       <button class="btn fill sm">Senden</button></div></form></section>`;
 }
@@ -616,6 +617,7 @@ document.addEventListener('click', async (e) => {
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();
+    if (d.chatto) { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = d.chatto; buzz(6); await render(); $('#chatInput')?.focus(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
     if ('closesheet' in d) return closeSheet();
     if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); $('#le')?.focus(); return; }
@@ -659,7 +661,7 @@ document.addEventListener('submit', async (e) => {
   try {
     if (f.id === 'chatForm') {
       const body = $('#chatInput').value.trim(); if (!body) return;
-      await S.api.send(S.team, body, !!$('#annBox')?.checked); S.chatDraft = '';
+      await S.api.send(S.chatTo === 'alle' ? 'alle' : S.team, body, !!$('#annBox')?.checked); S.chatDraft = '';
       if ($('#annBox')?.checked) toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht');
       return render();
     }

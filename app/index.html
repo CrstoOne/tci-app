@@ -527,6 +527,19 @@
   .msg.mine .ctag { background: rgba(255,255,255,.22); color: #fff; }
   .msg.mine.ann .meta { color: var(--muted, #778); } .msg.mine.ann .link { color: var(--blue); } .msg.mine.ann .body { color: var(--ink); }
   .msg.mine.ann .ctag { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); } .msg.mine.ann .ctag.h40 { background: rgba(240,160,48,.18); color: #b86a00; } .msg.mine.ann .ctag.all { color: var(--muted, #667); }
+  /* Empfänger + Ankündigung unten im Schreibfeld */
+  .leftrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .chanpick { position: relative; }
+  .chatform .chan { min-height: 34px; padding: 5px 6px 5px 12px; gap: 6px; font-size: 13px; white-space: nowrap; }
+  .chatform .chev { width: 20px; height: 20px; font-size: 10px; }
+  .chanpick .chanmenu { top: auto; bottom: calc(100% + 8px); left: -4px; transform: none; min-width: 200px; animation: chanup .22s var(--ease) both; z-index: 7; }
+  @keyframes chanup { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+  .anntog { position: relative; display: grid; place-items: center; width: 34px; height: 34px; margin: 0; border-radius: 50%; cursor: pointer; font-size: 16px;
+    background: var(--card); border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); filter: grayscale(1); opacity: .75; transition: .2s; }
+  .anntog input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .anntog:has(input:checked) { filter: none; opacity: 1; background: linear-gradient(180deg, var(--ball-2), var(--ball)); border-color: transparent; box-shadow: 0 6px 14px -6px rgba(240,140,20,.8); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .chatform .row { flex-wrap: nowrap; }
 </style>
 </head>
 <body>

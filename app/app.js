@@ -516,7 +516,7 @@ function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.bo
 
 function chatScopes() { return [...(S.me.teams || []).filter((t) => TEAMS[t]), 'alle']; }
 function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = 'alle'; return S.chatTo; }
-function scopeName(t) { return t === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[t]; }
+function scopeName(t) { return t === 'alle' ? 'alle' : TEAMS[t]; }
 function pollFormHtml() {
   return `<h3 class="sheet-title">Neue Umfrage an ${esc(scopeName(chatScope()))}</h3>
     <form id="pollForm"><label>Frage<input id="pq" required maxlength="140" value="${esc(trainingQuestion())}" placeholder="z. B. Wer kann am Samstag?"></label>
@@ -526,11 +526,10 @@ function pollFormHtml() {
 
 async function viewChat() {
   const sc = chatScope();
-  // Standard: an alle. Lange drücken (oder Pfeil) öffnet "Nur Herren 30 / Nur Herren 40"
-  const teamsOnly = chatScopes().filter((t) => t !== 'alle');
-  const bar = `<div class="chanbar"><button class="chan ${sc === 'alle' ? '' : 'team'}" data-chanpress="1">${sc === 'alle' ? 'An alle' : 'Nur ' + TEAMS[sc]}<span class="chev" data-chanmenu="1" aria-label="Mannschaft wählen">▾</span></button>
-    <div class="chanmenu" id="chanMenu" hidden>${[...teamsOnly, 'alle'].map((t) => `<button class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'An alle' : 'Nur ' + TEAMS[t]}</button>`).join('')}</div>
-    ${sc === 'alle' && teamsOnly.length ? '<div class="muted small chanhint">Lange drücken für nur Herren 30 oder Herren 40</div>' : ''}</div>`;
+  // Empfänger-Auswahl sitzt unten im Schreibfeld (Standard: an alle).
+  const opts = chatScopes();
+  const picker = opts.length > 1 ? `<span class="chanpick"><button type="button" class="chan ${sc === 'alle' ? '' : 'team'}" data-chanmenu="1" aria-label="Empfänger wählen">${sc === 'alle' ? 'An alle' : TEAMS[sc]}<span class="chev">▴</span></button>
+    <div class="chanmenu" id="chanMenu" hidden>${['alle', ...opts.filter((t) => t !== 'alle')].map((t) => `<button type="button" class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'An alle' : 'Nur ' + TEAMS[t]}</button>`).join('')}</div></span>` : '';
   // "An alle" zeigt den gesamten Verlauf: Alle + eigene Mannschaften, jeweils mit Kanal-Etikett.
   const srcs = sc === 'alle' ? chatScopes() : [sc];
   const msgs = (await Promise.all(srcs.map((t) => S.api.messages(t)))).flat();
@@ -538,14 +537,14 @@ async function viewChat() {
   const ctag = (t) => sc === 'alle' ? `<span class="ctag ${t === 'alle' ? 'all' : t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</span> ` : '';
   const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
   const items = [...msgs.map((m) => ({ k: 'm', t: m.created_at, m })), ...polls.map((p) => ({ k: 'p', t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
-  return bar + `<section class="card chat">
+  return `<section class="card chat">
     <div id="chatlist">${items.map(({ k, m, p }) => k === 'p' ? `<div class="mrow prow"><div class="msg pmsg"><div class="meta">${ctag(p.team)}<b class="ptag">Umfrage</b> · ${esc(p.by)} · ${fmtShort(p.created_at)}</div>${pollCard(p)}</div></div>` : `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
       <div class="meta">${ctag(m.team)}${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
     <form id="chatForm" class="chatform">
       <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${scopeName(sc)} …">${esc(S.chatDraft || '')}</textarea>
-      <div class="row">${canAnn ? '<label class="check"><input type="checkbox" id="annBox"> Ankündigung</label>' : '<span class="muted small">Ankündigungen dürfen nur Captains und freigegebene Spieler senden.</span>'}
+      <div class="row"><span class="leftrow">${picker}${canAnn ? '<label class="anntog" title="Als Ankündigung senden"><input type="checkbox" id="annBox"><span aria-hidden="true">📢</span><span class="sr">Ankündigung</span></label>' : ''}</span>
       <span class="sendrow">${canPoll ? '<button type="button" class="btn sm" data-newpoll="1" aria-label="Neue Umfrage">+ Umfrage</button>' : ''}<button class="btn fill sm">Senden</button></span></div></form></section>`;
 }
 
@@ -653,22 +652,10 @@ function viewPending() {
 // ------------------------------------------------------------------
 // Ereignisse
 // ------------------------------------------------------------------
-// Chat-Kanal: lange drücken öffnet die Auswahl
-let pressT = 0, pressed = false;
-const openChanMenu = () => { const m = $('#chanMenu'); if (m) { m.hidden = false; buzz(12); } };
-document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('[data-chanpress]') || e.target.closest('[data-chanmenu]')) return;
-  pressed = false; clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; openChanMenu(); }, 450);
-});
-['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressT)));
-document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-chanpress]')) e.preventDefault(); });
+// Chat-Kanal: Tippen auf den Empfänger-Knopf öffnet die Auswahl
+document.addEventListener('change', (e) => { if (e.target.id === 'annBox') { buzz(6); toast(e.target.checked ? '📢 Als Ankündigung markiert' : 'Normale Nachricht'); } });
 document.addEventListener('click', async (e) => {
-  if (e.target.closest('[data-chanmenu]')) { e.preventDefault(); const m = $('#chanMenu'); if (m) m.hidden ? openChanMenu() : (m.hidden = true); return; }
-  if (e.target.closest('[data-chanpress]')) {
-    e.preventDefault(); if (pressed) { pressed = false; return; }
-    if (S.chatTo !== 'alle') { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = 'alle'; buzz(6); return render(); }
-    return toast('Lange drücken für nur Herren 30 oder Herren 40');
-  }
+  if (e.target.closest('[data-chanmenu]')) { e.preventDefault(); const m = $('#chanMenu'); if (m) { m.hidden = !m.hidden; buzz(8); } return; }
   if (!e.target.closest('#chanMenu')) { const m = $('#chanMenu'); if (m && !m.hidden) m.hidden = true; }
   const b = e.target.closest('button, [data-hint], [data-loginmode], [data-closesheet]'); if (!b) return;
   const d = b.dataset;

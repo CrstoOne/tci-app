@@ -486,6 +486,9 @@
   body.scrolled .brand { height: 38px; }
   body.scrolled .brand img { transform: scale(.7); }
   body.scrolled .brand h1 { transform: translateX(-16px) scale(.88); }
+  /* Auswahl unter der Tab-Leiste, noch schmaler */
+  #dock { gap: 6px; bottom: calc(8px + var(--safe-b)); } #dock .seg { order: 2; }
+  #dock .seg button { min-height: 28px; padding: 3px 0; font-size: 12.5px; }
 </style>
 </head>
 <body>

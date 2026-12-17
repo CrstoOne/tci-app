@@ -574,6 +574,17 @@
   .cm-ann { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 12px; font: 500 15px var(--head); color: var(--ink); cursor: pointer; margin: 0; }
   .cm-ann input { width: 18px; height: 18px; margin: 0; }
   body.chatmode.typing .chatform.wa { padding-bottom: max(8px, var(--safe-b)); }
+  /* Eingabe schwebt frei, ohne Hintergrundstreifen */
+  .chatform.wa { background: transparent !important; border: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; padding: 6px 10px; }
+  .chatform.wa textarea { background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-bd, rgba(255,255,255,.6)); box-shadow: 0 6px 18px -8px rgba(0,30,55,.35); }
+  .waplus { background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-bd, rgba(255,255,255,.6)); box-shadow: 0 6px 18px -8px rgba(0,30,55,.35); }
+  .waplus.act { border-color: transparent; }
+  :root[data-theme=dark] .chatform.wa textarea, :root[data-theme=dark] .waplus { background: rgba(28,48,66,.92); border-color: rgba(140,200,240,.22); }
+  :root[data-theme=dark] .chatform.wa textarea::placeholder { color: #8fb3cc; } :root[data-theme=dark] .waplus { color: #8cc8f0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .chatform.wa textarea, :root:not([data-theme=light]) .waplus { background: rgba(28,48,66,.92); border-color: rgba(140,200,240,.22); }
+    :root:not([data-theme=light]) .chatform.wa textarea::placeholder { color: #8fb3cc; } :root:not([data-theme=light]) .waplus { color: #8cc8f0; } }
 </style>
 </head>
 <body>

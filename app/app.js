@@ -1110,7 +1110,7 @@ function viewMe() {
   return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
     <button class="btn" data-savename>Name speichern</button>
     <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
-    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
+    (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" name="new-password" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
       ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
@@ -1128,10 +1128,10 @@ function viewLogin(mode) {
   return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim">
     <p class="lwelcome">${reg ? 'Willkommen! Lege dir einmalig einen Zugang an. Danach meldest du dich nur noch mit E-Mail und Passwort an.' : 'Schön, dass du da bist.'}</p>
     <div class="filter scope lmode"><button type="button" class="chip ${reg ? 'on' : ''}" data-loginmode="register">Neu registrieren</button><button type="button" class="chip ${reg ? '' : 'on'}" data-loginmode="login">Anmelden</button></div>
-    <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
-      ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
-      <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off" value="${esc(store.get('tci-email', ''))}"></label>
-      <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+    <form id="${reg ? 'registerForm' : 'pwLoginForm'}" autocomplete="on">
+      ${reg ? '<label>Name<input id="ln" name="name" required maxlength="60" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Vorname Nachname"></label>' : ''}
+      <label>E-Mail<input id="le" name="email" type="email" inputmode="email" required autocomplete="${reg ? 'email' : 'username'}" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(store.get('tci-email', ''))}"></label>
+      <label>Passwort<input id="lp" name="password" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       ${reg && 'Notification' in window ? '<label class="check pushok"><input type="checkbox" id="lpush" checked> Benachrichtigungen erlauben (neue Nachrichten, Umfragen, Aufstellung)</label>' : ''}
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
     <p class="muted small">${reg ? 'Nach dem Registrieren schaltet dich der Admin frei. Danach siehst du alles.'
@@ -1139,7 +1139,7 @@ function viewLogin(mode) {
 }
 function viewForcePw() {
   return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
-    <form id="forcePwForm"><label>Neues Passwort<input id="fp" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn fill">Speichern</button></form>`);
+    <form id="forcePwForm"><label>Neues Passwort<input id="fp" name="new-password" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn fill">Speichern</button></form>`);
 }
 function viewCheckMail(email) {
   return `<section class="card login"><img src="icons/logo.png" alt="TC Iffezheim">

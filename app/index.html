@@ -585,6 +585,9 @@
   :root[data-theme=dark] .chatform.wa textarea::placeholder { color: #8fb3cc; } :root[data-theme=dark] .waplus { color: #8cc8f0; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .chatform.wa textarea, :root:not([data-theme=light]) .waplus { background: rgba(28,48,66,.92); border-color: rgba(140,200,240,.22); }
     :root:not([data-theme=light]) .chatform.wa textarea::placeholder { color: #8fb3cc; } :root:not([data-theme=light]) .waplus { color: #8cc8f0; } }
+  html:has(body.chatmode) { overflow: hidden; overscroll-behavior: none; height: 100%; }
+  body.chatmode { overflow: hidden; overscroll-behavior: none; height: 100%; }
+  #chatlist { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 </style>
 </head>
 <body>

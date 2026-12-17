@@ -310,6 +310,17 @@ function fitChat() {
 }
 window.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
 window.visualViewport?.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
+// iOS: Im Chat soll nur der Verlauf scrollen, nie die ganze Seite (Gummiband-Effekt).
+document.addEventListener('touchstart', (e) => {
+  const l = e.target.closest?.('#chatlist'); if (!l) return;
+  if (l.scrollTop <= 0) l.scrollTop = 1;
+  else if (l.scrollTop + l.clientHeight >= l.scrollHeight) l.scrollTop = l.scrollHeight - l.clientHeight - 1;
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!document.body.classList.contains('chatmode') || document.body.classList.contains('sheet-open')) return;
+  const l = e.target.closest?.('#chatlist, #chanMenu, textarea');
+  if (!l || l.scrollHeight <= l.clientHeight) e.preventDefault();
+}, { passive: false });
 // Beim Schreiben: untere Leiste ausblenden, Schreibfeld sitzt direkt über der Tastatur.
 let typingT = 0;
 document.addEventListener('focusin', (e) => { if (e.target.id === 'chatInput') { clearTimeout(typingT); document.body.classList.add('typing'); fitChat(); setTimeout(fitChat, 350); } });

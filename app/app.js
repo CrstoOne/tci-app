@@ -101,6 +101,10 @@ function demoApi() {
     async deleteMessage(id) { db.messages = db.messages.filter((m) => m.id !== id); save(); fire(); },
     async lineups(team) { return db.lineups.filter((l) => l.team === team); },
     async report(id, m) { return demoReport(m); },
+    async reports(team) {
+      return (S.data?.teams?.[team]?.groups || []).flatMap((g) => g.matches || []).filter((m) => m.report && nums(m.result))
+        .map((m) => ({ meeting_id: meetingId(m.report), report: demoReport(m) }));
+    },
     async saveLineup(l) {
       db.lineups = db.lineups.filter((x) => !(x.team === l.team && x.match_date === l.match_date));
       db.lineups.push({ ...l, updated_by: me }); save(); fire();
@@ -218,6 +222,7 @@ function liveApi() {
     async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
     async lineups(team) { return ok(await sb.from('lineups').select('*').eq('team', team)); },
     async report(id) { return ok(await sb.from('match_reports').select('*').eq('meeting_id', id).maybeSingle())?.report || null; },
+    async reports(team) { return ok(await sb.from('match_reports').select('meeting_id,report').eq('team', team)); },
     async saveLineup(l) { ok(await sb.from('lineups').upsert({ ...l, updated_by: meId, updated_at: new Date().toISOString() }, { onConflict: 'team,match_date' })); },
     onChange(f) { listeners.push(f); },
     async enablePush() {
@@ -510,7 +515,7 @@ async function viewHome() {
       <div class="board-when">${fmt(parseDate(next.label))}${next.sample ? ' · Beispiel' : ''}</div>
       ${lu ? `<div class="board-set"><div class="bs-h">Gesetzt</div><ol>${lu.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank)
           .map((r) => `<li${r.profile_id === S.me.id ? ' class="me"' : ''}><span class="bs-n">${esc(r.name)}</span><span class="bs-lk">LK ${esc(r.lk)}</span></li>`).join('')}</ol>${lu.note ? `<p class="bs-note">${esc(lu.note)}</p>` : ''}</div>` : ''}
-      <div class="board-lu"><span>${lu ? 'Aufstellung steht' : 'Aufstellung folgt'}</span><button class="board-btn" data-go="team">Details</button></div>
+      <div class="board-lu"><span>${lu ? 'Aufstellung steht' : 'Aufstellung folgt'}</span><span class="board-btns">${next.sample ? '' : `<button class="board-btn ghost" data-opp="${esc(next.opponent)}">Gegner-Check</button>`}<button class="board-btn" data-go="team">Details</button></span></div>
     </section>`;
   } else {
     html += `<section class="board empty"><div class="board-top"><span class="pill">Nächstes Spiel</span></div><p>Der Spielplan für Sommer 2027 steht noch nicht fest. Sobald nuLiga die Termine hat, siehst du hier Gegner, Datum und Aufstellung.</p></section>`;
@@ -522,7 +527,8 @@ async function viewHome() {
       <div class="season-row"><div class="rankwrap">${rankRing(me.rank, g.table.length)}<div class="rk"><b data-count>${me.rank}.</b><span>von ${g.table.length}</span></div></div>
       <div class="season-info"><div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>
       <div class="form">${form.map((c) => `<i class="f-${c || 'd'}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}<span class="muted small">Form</span></div></div></div>
-      <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
+      <div class="stats"><button data-stats="points"><b data-count>${esc(me.points)}</b><span>Punkte</span></button><button data-stats="games"><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></button><button data-stats="matches"><b data-count>${esc(me.matches)}</b><span>Matches</span></button></div>
+      <button class="link st-more" data-stats="points">Statistik ansehen ›</button></section>`;
   }
   const msgs = anns;
   if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
@@ -556,10 +562,10 @@ function viewLiga() {
   if (!g) return seg + noGroup();
   const head = `<div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>`;
   if (S.ligaView === 'table') {
-    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''}"><td class="c">${r.rank}</td><td>${esc(r.team)}${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
+    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''} tap" data-opp="${esc(r.team)}"><td class="c">${r.rank}</td><td>${esc(r.team)}${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
       <td class="c">${r.played}</td><td class="c"><b>${esc(r.points)}</b></td><td class="c">${esc(r.matches)}</td></tr>`).join('');
     return seg + card('', head) + card('', `<table><tr><th class="c">#</th><th>Mannschaft</th><th class="c">Sp</th><th class="c">Pkt</th><th class="c">Matches</th></tr>${rows}</table>`) +
-      `<a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Gruppe auf nuLiga öffnen</a>`;
+      `<p class="muted small center">Tippe auf eine Mannschaft für den Gegner-Check.</p><a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Gruppe auf nuLiga öffnen</a>`;
   }
   const list = S.gamesFilter === 'tci' ? g.matches.filter((m) => CLUB.test(m.home) || CLUB.test(m.guest)) : g.matches;
   return seg + `<div class="filter sub"><button class="chip sm ${S.gamesFilter === 'tci' ? 'on' : ''}" data-filter="tci">Nur TCI</button><button class="chip sm ${S.gamesFilter === 'all' ? 'on' : ''}" data-filter="all">Ganze Gruppe</button></div>` +
@@ -577,17 +583,305 @@ function matchRow(m) {
 }
 
 // ---------- Spielbericht als Blatt in der App ----------
+// Demo: erfundene, aber in sich stimmige Spielberichte (gleiche Spieler über die Saison, passende Ergebnisse)
+const DEMO_TCI = ['Muster, Max', 'Beispiel, Ben', 'Probe, Paul', 'Test, Tom', 'Demo, Dirk', 'Platz, Peter', 'Netz, Nico', 'Ball, Bernd'];
+const DEMO_LAST = ['Becker', 'Schulz', 'Weber', 'Fischer', 'Wagner', 'Hofmann', 'Koch', 'Richter', 'Klein', 'Schröder', 'Neumann', 'Zimmermann', 'Krüger', 'Hartmann'];
+const DEMO_FIRST = ['Jan', 'Tim', 'Felix', 'Moritz', 'David', 'Kai', 'Nils', 'Ole', 'Uwe', 'Rolf', 'Sven', 'Timo'];
+const hashStr = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 function demoReport(m) {
-  const n = ['Muster, Max', 'Beispiel, Ben', 'Probe, Paul', 'Test, Tom', 'Demo, Dirk', 'Platz, Peter', 'Netz, Nico', 'Ball, Bernd', 'Satz, Sven', 'Linie, Lars', 'Punkt, Philipp', 'Spiel, Stefan'];
-  const [a, b] = (m.result || '6:3').split(':').map(Number);
+  const r = nums(m.result) || [6, 3], total = r[0] + r[1];
+  const nE = total <= 6 ? 4 : 6, nD = Math.max(0, total - nE);
+  let seed = hashStr(m.report || m.date);
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  const mix = (a) => a.map((x) => [rnd(), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+  const month = parseDate(m.date)?.getMonth() || 5;
+  const squad = (team) => {
+    const h = hashStr(team);
+    return Array.from({ length: 8 }, (_, i) => ({ name: CLUB.test(team) ? DEMO_TCI[i] : `${DEMO_LAST[(h + i * 3) % DEMO_LAST.length]}, ${DEMO_FIRST[(h + i * 5) % DEMO_FIRST.length]}`,
+      base: 9 + i * 1.2 + (CLUB.test(team) ? 0 : (h % 7) * 0.5) - (CLUB.test(team) ? (month - 4) * 0.15 : 0) }));
+  };
+  const pick = (team) => mix(squad(team)).slice(0, nE).sort((a, b) => a.base - b.base);
+  const hs = pick(m.home), gs = pick(m.guest);
+  const wins = mix([...Array(r[0]).fill(true), ...Array(r[1]).fill(false)]);
+  const setsFor = (homeWins) => {
+    const s = () => { const l = Math.floor(rnd() * 5); return l === 4 && rnd() < .5 ? [7, 5] : l === 5 ? [7, 6] : [6, l]; };
+    const flip = (x) => (homeWins ? x : [x[1], x[0]]);
+    const a = flip(s());
+    if (rnd() < .65) return [a, flip(s())].map((x) => x.join(':'));
+    const tb = [10, Math.floor(rnd() * 9)];
+    const two = rnd() < .5 ? [a, flip(s()).reverse()] : [flip(s()).reverse(), a];
+    return [...two, flip(tb)].map((x) => x.join(':'));
+  };
+  const lk = (p) => (p.base + rnd() * .3).toFixed(1).replace('.', ',');
   const games = [];
-  for (let i = 0; i < 9; i++) {
-    const homeWins = i < a; const kind = i < 6 ? 'Einzel' : 'Doppel';
-    const p = (k) => (kind === 'Einzel' ? [{ name: n[(i + k) % 12], lk: (14 + ((i * 3 + k) % 9)) + ',' + i }] : [{ name: n[(i * 2 + k) % 12], lk: null }, { name: n[(i * 2 + k + 5) % 12], lk: null }]);
-    games.push({ kind, no: kind === 'Einzel' ? i + 1 : i - 5, home: p(0), guest: p(6), sets: homeWins ? ['6:3', '7:5'] : ['4:6', '6:2', '8:10'], matches: homeWins ? '1:0' : '0:1' });
+  for (let i = 0; i < nE + nD; i++) {
+    const kind = i < nE ? 'Einzel' : 'Doppel', j = i - nE;
+    const pair = (sq) => [sq[j % sq.length], sq[(j + 3) % sq.length]];
+    const home = kind === 'Einzel' ? [{ name: hs[i].name, lk: lk(hs[i]) }] : pair(hs).map((p) => ({ name: p.name, lk: null }));
+    const guest = kind === 'Einzel' ? [{ name: gs[i].name, lk: lk(gs[i]) }] : pair(gs).map((p) => ({ name: p.name, lk: null }));
+    games.push({ kind, no: kind === 'Einzel' ? i + 1 : j + 1, home, guest, sets: setsFor(wins[i]), matches: wins[i] ? '1:0' : '0:1' });
   }
   return { demo: true, games, totals: { Gesamt: { matches: m.result, sets: m.sets, games: m.games } } };
 }
+
+// ------------------------------------------------------------------
+// Statistik: Saisonverlauf, Bilanzen, Spieler, Gegner, Auszeichnungen
+// ------------------------------------------------------------------
+function nums(s) { const x = /^\s*(\d+)\s*:\s*(\d+)\s*$/.exec(s || ''); return x ? [+x[1], +x[2]] : null; }
+const isOurs = (m) => CLUB.test(m.home) || CLUB.test(m.guest);
+const fullName = (n) => String(n || '').replace(/^(.+), (.+)$/, '$2 $1');
+const shortTeam = (n) => String(n || '').replace(/^(TC|TSG|TV|SV|TuS|TK)\s+/, '').replace(/\s+1$/, '');
+const pct = (w, l) => (w + l ? Math.round(w / (w + l) * 100) : 0);
+const lkNum = (s) => parseFloat(String(s || '').replace(',', '.'));
+const lkFmt = (v) => v.toFixed(1).replace('.', ',');
+const resCls = (a, b) => (a > b ? 'win' : a < b ? 'loss' : 'd');
+// Knapp: höchstens ein Match Unterschied (bei 6 Matches auch 4:2/2:4 und 3:3)
+const isClose = (a, b) => Math.abs(a - b) <= ((a + b) % 2 ? 1 : 2);
+const meetingId = (url) => { try { return new URL(url).searchParams.get('meeting'); } catch { return null; } };
+
+// Tabelle zu einem Stichtag aus den Ergebnissen nachrechnen (Punkte, dann Matches-, Sätze-, Spiele-Differenz)
+function standings(g, upto) {
+  const rows = Object.fromEntries(g.table.map((r) => [r.team, { team: r.team, p: 0, md: 0, sd: 0, gd: 0 }]));
+  for (const m of g.matches) {
+    const r = nums(m.result), d = parseDate(m.date);
+    if (!r || (upto && d > upto)) continue;
+    const s = nums(m.sets) || [0, 0], gm = nums(m.games) || [0, 0];
+    [[m.home, 0], [m.guest, 1]].forEach(([team, i]) => {
+      const x = rows[team] ||= { team, p: 0, md: 0, sd: 0, gd: 0 }, j = 1 - i;
+      x.p += r[i] > r[j] ? 2 : r[i] === r[j] ? 1 : 0; x.md += r[i] - r[j]; x.sd += s[i] - s[j]; x.gd += gm[i] - gm[j];
+    });
+  }
+  return Object.values(rows).sort((a, b) => b.p - a.p || b.md - a.md || b.sd - a.sd || b.gd - a.gd);
+}
+// Unsere gespielten Begegnungen in Reihenfolge, mit Punktestand und Tabellenplatz danach
+function seasonHistory(g) {
+  let pts = 0;
+  return g.matches.filter((m) => isOurs(m) && nums(m.result)).sort((a, b) => parseDate(a.date) - parseDate(b.date)).map((m, i) => {
+    const r = nums(m.result), home = CLUB.test(m.home), us = home ? r[0] : r[1], them = home ? r[1] : r[0];
+    pts += us > them ? 2 : us === them ? 1 : 0;
+    const end = parseDate(m.date); end.setHours(23, 59);
+    const rank = standings(g, end).findIndex((x) => CLUB.test(x.team)) + 1;
+    return { m, day: i + 1, home, us, them, pts, rank, opp: home ? m.guest : m.home, cls: resCls(us, them) };
+  });
+}
+
+// Spielberichte der Gruppe (alle Begegnungen), einmal pro Mannschaft geladen
+async function groupReports() {
+  const g = group(); if (!g) return [];
+  S.repCache ||= {};
+  const c = S.repCache[S.team];
+  if (c && Date.now() - c.t < 10 * 60e3) return c.list;
+  let rows = [];
+  try { rows = await S.api.reports(S.team); } catch (e) { /* offline */ }
+  const byId = new Map(rows.map((r) => [r.meeting_id, r.report]));
+  const list = g.matches.filter((m) => m.report && nums(m.result)).map((m) => ({ m, rep: byId.get(meetingId(m.report)) })).filter((x) => x.rep);
+  S.repCache[S.team] = { t: Date.now(), list };
+  return list;
+}
+// Alle Einzel/Doppel einer Mannschaft aus ihrer Sicht (us = ihre Spieler, sets = ihre Sätze zuerst)
+function teamGames(list, isTeam = (n) => CLUB.test(n)) {
+  return list.filter(({ m }) => isTeam(m.home) || isTeam(m.guest)).flatMap(({ m, rep }) => {
+    const h = isTeam(m.home);
+    return (rep.games || []).map((g) => {
+      const mm = nums(g.matches), sets = (g.sets || []).map(nums).filter(Boolean).map(([a, b]) => (h ? [a, b] : [b, a]));
+      const won = mm ? (h ? mm[0] > mm[1] : mm[1] > mm[0]) : null;
+      return { kind: g.kind, no: g.no, us: (h ? g.home : g.guest) || [], them: (h ? g.guest : g.home) || [], sets, won,
+        tb: sets.length === 3 && Math.max(...sets[2]) >= 10, m, opp: h ? m.guest : m.home };
+    });
+  });
+}
+function playerStats(games) {
+  const P = {};
+  for (const g of games) for (const p of g.us) {
+    const s = P[p.name] ||= { name: p.name, meets: new Set(), e: [0, 0], d: [0, 0], tb: [0, 0], sets: [0, 0], zero: 0, comeback: 0, lk: [], partners: {}, games: [] };
+    s.meets.add(g.m.report || g.m.date); s.games.push(g);
+    if (g.won == null) continue;
+    (g.kind === 'Einzel' ? s.e : s.d)[g.won ? 0 : 1]++;
+    if (g.tb) s.tb[g.won ? 0 : 1]++;
+    g.sets.forEach(([a, b]) => { s.sets[a > b ? 0 : 1]++; if (a === 6 && b === 0) s.zero++; });
+    if (g.won && g.sets.length === 3 && g.sets[0][0] < g.sets[0][1]) s.comeback++;
+    if (g.kind === 'Einzel' && p.lk) s.lk.push({ date: parseDate(g.m.date), lk: lkNum(p.lk) });
+    if (g.kind === 'Doppel') { const o = g.us.find((x) => x.name !== p.name); if (o) { const q = s.partners[o.name] ||= [0, 0]; q[g.won ? 0 : 1]++; } }
+  }
+  return Object.values(P).map((s) => { const w = s.e[0] + s.d[0], l = s.e[1] + s.d[1]; return { ...s, n: s.meets.size, w, l, q: pct(w, l) }; })
+    .sort((a, b) => b.n - a.n || b.w - a.w || b.q - a.q || a.name.localeCompare(b.name));
+}
+function pairStats(games) {
+  const D = {};
+  for (const g of games) if (g.kind === 'Doppel' && g.us.length === 2 && g.won != null) {
+    const k = g.us.map((p) => p.name).sort().join(' / '); const x = D[k] ||= { names: g.us.map((p) => p.name).sort(), w: 0, l: 0 }; x[g.won ? 'w' : 'l']++;
+  }
+  return Object.values(D).sort((a, b) => b.w - a.w || a.l - b.l);
+}
+function awards(ps, pairs) {
+  const best = (arr, val, min = 1) => { const c = arr.filter((x) => val(x) >= min).sort((a, b) => val(b) - val(a)); return c.length ? c[0] : null; };
+  const out = [];
+  const most = best(ps, (p) => p.n); if (most) out.push(['🏃', 'Meiste Einsätze', most.name, `${most.n} Spieltage`]);
+  const tb = best(ps, (p) => p.tb[0] * 10 - p.tb[1]); if (tb && tb.tb[0]) out.push(['🧊', 'Tiebreak-König', tb.name, `${tb.tb[0]} von ${tb.tb[0] + tb.tb[1]} Match-Tiebreaks gewonnen`]);
+  const duo = pairs.find((d) => d.w >= 1); if (duo) out.push(['🤝', 'Doppel-Duo der Saison', duo.names.map(fullName).join(' & '), `${duo.w}:${duo.l} zusammen`]);
+  const minE = Math.max(2, Math.min(3, ...ps.map((p) => p.e[0] + p.e[1]).filter((n) => n >= 2)));
+  const ace = best(ps.filter((p) => p.e[0] + p.e[1] >= minE), (p) => pct(p.e[0], p.e[1]) * 100 + p.e[0]); if (ace && ace.e[0]) out.push(['🎯', 'Einzel-Ass', ace.name, `${ace.e[0]}:${ace.e[1]} im Einzel (${pct(ace.e[0], ace.e[1])} %)`]);
+  const cb = best(ps, (p) => p.comeback); if (cb) out.push(['🔥', 'Comeback-Spezialist', cb.name, `${cb.comeback}× nach verlorenem 1. Satz gewonnen`]);
+  const z = best(ps, (p) => p.zero); if (z) out.push(['🥯', 'Brillen-Verteiler', z.name, `${z.zero}× einen Satz 6:0 gewonnen`]);
+  return out;
+}
+
+// ---------- Diagramm: Tabellenplatz nach jedem Spieltag ----------
+function rankChart(hist, teams) {
+  if (!hist.length) return '';
+  const W = 320, H = 170, L = 30, R = 14, T = 14, B = 28;
+  const x = (i) => (hist.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (hist.length - 1));
+  const y = (r) => T + ((r - 1) * (H - T - B)) / Math.max(1, teams - 1);
+  const grid = Array.from({ length: teams }, (_, i) => `<line x1="${L}" x2="${W - R}" y1="${y(i + 1)}" y2="${y(i + 1)}" class="cg${i === 0 ? ' top' : ''}"/><text x="${L - 8}" y="${y(i + 1) + 4}" class="cy">${i + 1}.</text>`).join('');
+  const path = hist.map((h, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(h.rank).toFixed(1)}`).join(' ');
+  const area = `${path} L${x(hist.length - 1).toFixed(1)},${H - B} L${x(0).toFixed(1)},${H - B} Z`;
+  const dots = hist.map((h, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(h.rank).toFixed(1)}" r="6" class="cd ${h.cls}"/><text x="${x(i).toFixed(1)}" y="${H - 8}" class="cx">${h.day}</text>`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tabellenplatz nach jedem Spieltag">${grid}<path d="${area}" class="ca"/><path d="${path}" class="cl"/>${dots}</svg>
+    <div class="chart-legend"><span><i class="f-win"></i>Sieg</span><span><i class="f-d"></i>Unentschieden</span><span><i class="f-loss"></i>Niederlage</span><span class="muted">unten: Spieltag</span></div>`;
+}
+function lkChart(pts) {
+  if (pts.length < 2) return '';
+  const W = 300, H = 90, P = 12, vals = pts.map((p) => p.lk), lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(.4, hi - lo);
+  const x = (i) => P + (i * (W - 2 * P)) / (pts.length - 1), y = (v) => P + ((v - lo) / span) * (H - 2 * P); // kleinere LK = besser = oben
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.lk).toFixed(1)}`).join(' ');
+  return `<svg class="chart lk" viewBox="0 0 ${W} ${H}" role="img" aria-label="LK-Verlauf"><path d="${path}" class="cl"/>${pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.lk).toFixed(1)}" r="4" class="cd lkd"/>`).join('')}</svg>`;
+}
+const bar = (w, l, labels = ['gewonnen', 'verloren']) => `<div class="wlbar"><i style="--w:${w + l ? (w / (w + l) * 100).toFixed(1) : 50}%"></i></div><div class="wlnums"><span><b>${w}</b> ${labels[0]}</span><span><b>${l}</b> ${labels[1]}</span></div>`;
+const tile = (big, small, cls = '') => `<div class="st-tile ${cls}"><b>${big}</b><span>${small}</span></div>`;
+const formDots = (cls) => `<div class="form">${cls.map((c) => `<i class="f-${c === 'draw' ? 'd' : c}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}</div>`;
+
+// ---------- Blatt „Saison-Statistik“ (Punkte · Spiele · Matches) ----------
+async function openStats(tab) {
+  const g = group(); if (!g) return;
+  S.statTab = tab || S.statTab || 'points';
+  const chips = [['points', 'Punkte'], ['games', 'Siege & Niederlagen'], ['matches', 'Matches']]
+    .map(([k, n]) => `<button class="chip sm ${S.statTab === k ? 'on' : ''}" data-stats="${k}">${n}</button>`).join('');
+  const html = `<h3 class="sheet-title">Saison-Statistik</h3><div class="muted small st-sub">${esc(g.title[1] || '')} · ${esc(g.title[0] || '')}</div>
+    <div class="filter sub st-chips">${chips}</div><div id="statBody">${S.statTab === 'matches' ? '<div class="sk"><i></i><i></i></div><div class="sk"><i></i><i></i><i></i></div>' : ''}</div>`;
+  const open = $('#statSheet');
+  if (open) open.innerHTML = html; else showSheet(`<div id="statSheet">${html}</div>`);
+  const body = $('#statBody'); if (!body) return;
+  const tabNow = S.statTab;
+  const out = tabNow === 'points' ? statsPoints(g) : tabNow === 'games' ? statsGames(g) : await statsMatches(g);
+  if (S.statTab === tabNow && $('#statBody')) $('#statBody').innerHTML = out;
+}
+function statsPoints(g) {
+  const hist = seasonHistory(g), me = g.table.find((r) => CLUB.test(r.team));
+  if (!me || !hist.length) return '<p class="muted">Noch keine Spiele gespielt. Nach dem ersten Spieltag siehst du hier den Verlauf.</p>';
+  const p = (r) => nums(r.points)?.[0] ?? 0, n = g.table.length, mine = p(me);
+  const first = g.table[0], last = g.table[n - 1];
+  const up = me.rank === 1 ? tile('Platz 1', 'Tabellenführer', 'good') : tile(`${p(first) - mine}`, `Punkte hinter Platz 1 (${esc(shortTeam(first.team))})`);
+  const down = me.rank === n ? tile('Letzter', 'Tabellenende', 'bad') : tile(`+${mine - p(last)}`, `Punkte vor dem letzten Platz (${esc(shortTeam(last.team))})`);
+  const best = Math.min(...hist.map((h) => h.rank)), worst = Math.max(...hist.map((h) => h.rank));
+  const rest = (n - 1) * 2 - hist.length * 2; // noch mögliche Punkte (jeder spielt einmal gegen jeden)
+  return `<div class="st-grid">${up}${down}${tile((mine / hist.length).toFixed(1).replace('.', ','), 'Punkte pro Spiel')}${tile(`${best}. / ${worst}.`, 'Bester / schlechtester Platz')}</div>
+    <h4 class="st-h">Tabellenplatz nach jedem Spieltag</h4>${rankChart(hist, n)}
+    <h4 class="st-h">Punkte-Verlauf</h4>
+    <div class="st-list">${hist.map((h) => `<button class="st-row" data-report="${esc(h.m.report || '')}"><span class="st-day">${h.day}</span>
+      <span class="st-opp"><b>${esc(shortTeam(h.opp))}</b><span class="muted small">${h.home ? 'Heim' : 'Auswärts'} · ${esc((h.m.date || '').slice(0, 6))}</span></span>
+      <span class="badge sm ${h.cls === 'd' ? '' : h.cls}">${h.us}:${h.them}</span><span class="st-pts"><b>${h.pts}</b> Pkt · ${h.rank}.</span></button>`).join('')}</div>
+    ${rest > 0 ? `<p class="muted small">Noch ${rest} Punkte zu vergeben.</p>` : ''}`;
+}
+function statsGames(g) {
+  const hist = seasonHistory(g);
+  if (!hist.length) return '<p class="muted">Noch keine Spiele gespielt.</p>';
+  const rec = (hs) => ['win', 'd', 'loss'].map((c) => hs.filter((h) => h.cls === c).length);
+  const [hw, hd, hl] = rec(hist.filter((h) => h.home)), [aw, ad, al] = rec(hist.filter((h) => !h.home));
+  const diff = (h) => h.us - h.them;
+  const bestW = hist.filter((h) => h.cls === 'win').sort((a, b) => diff(b) - diff(a))[0];
+  const worstL = hist.filter((h) => h.cls === 'loss').sort((a, b) => diff(a) - diff(b))[0];
+  const close = hist.filter((h) => isClose(h.us, h.them));
+  const cw = close.filter((h) => h.cls === 'win').length, cl = close.filter((h) => h.cls === 'loss').length;
+  let streak = 0, sc = null, longest = 0; for (const h of hist) { if (h.cls === 'win') { streak++; longest = Math.max(longest, streak); } else streak = 0; } sc = longest;
+  const row = (h) => `<button class="st-row ${isClose(h.us, h.them) ? 'close' : ''}" data-report="${esc(h.m.report || '')}"><span class="st-day">${h.day}</span>
+    <span class="st-opp"><b>${esc(shortTeam(h.opp))}</b><span class="muted small">${h.home ? 'Heim' : 'Auswärts'} · ${esc((h.m.date || '').slice(0, 6))}${isClose(h.us, h.them) ? ' · <em class="knapp">knapp</em>' : ''}${h === bestW ? ' · höchster Sieg' : h === worstL ? ' · höchste Niederlage' : ''}</span></span>
+    <span class="badge sm ${h.cls === 'd' ? '' : h.cls}">${h.us}:${h.them}</span></button>`;
+  return `<div class="st-grid">
+      <div class="st-tile"><b>${hw}-${hd}-${hl}</b><span>Heim (S-U-N)</span></div>
+      <div class="st-tile"><b>${aw}-${ad}-${al}</b><span>Auswärts (S-U-N)</span></div>
+      ${tile(`${cw}:${cl}`, 'Knappe Spiele gewonnen : verloren')}${tile(sc, sc === 1 ? 'Sieg am Stück (bestes)' : 'Siege am Stück (beste Serie)')}</div>
+    <h4 class="st-h">Form</h4>${formDots(hist.map((h) => (h.cls === 'd' ? 'draw' : h.cls)))}
+    <h4 class="st-h">Alle Spiele</h4><div class="st-list">${hist.map(row).join('')}</div>
+    <p class="muted small">Knapp heißt: höchstens ein Match Unterschied. Tippen öffnet den Spielbericht.</p>`;
+}
+async function statsMatches(g) {
+  const hist = seasonHistory(g);
+  if (!hist.length) return '<p class="muted">Noch keine Spiele gespielt.</p>';
+  const games = teamGames(await groupReports());
+  const sum = hist.reduce((a, h) => { const s = nums(h.m.sets), gm = nums(h.m.games); const i = h.home ? 0 : 1;
+    if (s) { a.s[0] += s[i]; a.s[1] += s[1 - i]; } if (gm) { a.g[0] += gm[i]; a.g[1] += gm[1 - i]; } a.m[0] += h.us; a.m[1] += h.them; return a; }, { m: [0, 0], s: [0, 0], g: [0, 0] });
+  let html = `<div class="st-grid three">${tile(`${sum.m[0]}:${sum.m[1]}`, 'Matches')}${tile(`${sum.s[0]}:${sum.s[1]}`, 'Sätze')}${tile(`${sum.g[0]}:${sum.g[1]}`, 'Spiele')}</div>`;
+  if (!games.length) return html + `<p class="muted small">Die Einzel- und Doppel-Details kommen aus den Spielberichten. Sie werden 3x täglich von nuLiga geholt.</p>`;
+  const wl = (arr) => [arr.filter((x) => x.won === true).length, arr.filter((x) => x.won === false).length];
+  const E = games.filter((x) => x.kind === 'Einzel'), D = games.filter((x) => x.kind === 'Doppel');
+  const tbs = games.filter((x) => x.tb), [tw, tl] = wl(tbs);
+  const straight = games.filter((x) => x.won && x.sets.length === 2).length, three = games.filter((x) => x.won && x.sets.length === 3).length;
+  const firstLost = games.filter((x) => x.sets.length >= 2 && x.sets[0][0] < x.sets[0][1]), [fw] = wl(firstLost);
+  const pos = [...new Set(E.map((x) => x.no))].sort((a, b) => a - b).map((no) => { const [w, l] = wl(E.filter((x) => x.no === no)); return `<div class="pos"><span>${no}</span><div class="wlbar sm"><i style="--w:${w + l ? (w / (w + l) * 100) : 50}%"></i></div><b>${w}:${l}</b></div>`; }).join('');
+  html += `<h4 class="st-h">Einzel</h4>${bar(...wl(E))}<h4 class="st-h">Doppel</h4>${bar(...wl(D))}
+    <h4 class="st-h">Match-Tiebreak</h4>${tbs.length ? `<p class="st-p">In <b>${tbs.length}</b> von ${games.length} Matches ging es in den Match-Tiebreak.</p>${bar(tw, tl)}` : '<p class="muted small">Kein Match-Tiebreak in dieser Saison.</p>'}
+    <div class="st-grid">${tile(straight, 'Siege in 2 Sätzen')}${tile(three, 'Siege über 3 Sätze')}${tile(`${fw} / ${firstLost.length}`, 'Nach verlorenem 1. Satz noch gewonnen')}${tile(`${pct(...wl(games))} %`, 'Siegquote aller Matches')}</div>
+    <h4 class="st-h">Einzel nach Position</h4><div class="poslist">${pos}</div>
+    <button class="btn" data-go="stats" style="margin-top:16px">Spieler-Statistik ansehen</button>`;
+  return html;
+}
+
+// ---------- Spieler-Statistik (Team-Tab) ----------
+async function viewPlayerStats(seg) {
+  const g = group();
+  if (!g) return seg + noGroup();
+  const list = await groupReports();
+  const games = teamGames(list), ps = playerStats(games), pairs = pairStats(games);
+  const roster = await S.api.roster(S.team).catch(() => []);
+  const myName = roster.find((r) => r.profile_id === S.me.id)?.name;
+  if (!ps.length) return seg + card('Spieler-Statistik', `<p class="muted">Sobald Spielberichte da sind, siehst du hier für jeden Spieler Einsätze, Siege und Niederlagen. Sie werden 3x täglich von nuLiga geholt.</p>`);
+  const aw = awards(ps, pairs);
+  const head = `<div class="muted small">${esc(g.title[1] || '')} · ${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}${S.api.demo ? ' · Beispielnamen' : ''}</div>`;
+  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${avatar(fullName(p.name))}<div><b class="pn">${esc(fullName(p.name))}</b><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
+    <td class="c">${p.e[0]}:${p.e[1]}</td><td class="c">${p.d[0]}:${p.d[1]}</td><td class="c"><span class="q" style="--q:${p.q}%">${p.q}%</span></td></tr>`).join('');
+  return seg + (aw.length ? card('Auszeichnungen der Saison', `<div class="awards">${aw.map(([ic, t, who, why]) => `<div class="award"><span class="aw-ic">${ic}</span><div><div class="aw-t">${esc(t)}</div><b>${esc(who.includes('&') ? who : fullName(who))}</b><div class="muted small">${esc(why)}</div></div></div>`).join('')}</div>`) : '') +
+    card('Spieler-Statistik', head + `<table class="pstats"><tr><th>Spieler</th><th class="c">Einzel</th><th class="c">Doppel</th><th class="c">Quote</th></tr>${rows}</table><p class="muted small">Tippe auf einen Namen für Details: Doppelpartner, LK-Verlauf und alle Spiele.</p>`) +
+    (pairs.length ? card('Doppel-Paarungen', pairs.slice(0, 6).map((d) => `<div class="pair"><span>${d.names.map((n) => esc(fullName(n))).join(' & ')}</span><b>${d.w}:${d.l}</b></div>`).join('')) : '');
+}
+async function openPlayer(name) {
+  const games = teamGames(await groupReports());
+  const p = playerStats(games).find((x) => x.name === name); if (!p) return;
+  const lk = p.lk.sort((a, b) => a.date - b.date);
+  const lkTxt = lk.length ? (lk.length > 1 ? (() => { const d = lk[lk.length - 1].lk - lk[0].lk; return `LK ${lkFmt(lk[0].lk)} → ${lkFmt(lk[lk.length - 1].lk)} <span class="${d < 0 ? 'good' : d > 0 ? 'bad' : ''}">${d < 0 ? '(besser geworden)' : d > 0 ? '(etwas gestiegen)' : '(gleich geblieben)'}</span>`; })() : `LK ${lkFmt(lk[0].lk)}`) : '';
+  const partners = Object.entries(p.partners).sort((a, b) => b[1][0] - a[1][0] || a[1][1] - b[1][1]);
+  const gameRow = (g) => `<button class="st-row" data-report="${esc(g.m.report || '')}"><span class="st-day k">${g.kind === 'Einzel' ? 'E' : 'D'}${g.no}</span>
+    <span class="st-opp"><b>${esc(shortTeam(g.opp))}</b><span class="muted small">${esc((g.m.date || '').slice(0, 6))} · gegen ${g.them.map((x) => esc(fullName(x.name))).join(' & ')}${g.kind === 'Doppel' ? ` · mit ${esc(fullName(g.us.find((x) => x.name !== name)?.name || ''))}` : ''}</span></span>
+    <span class="sets">${g.sets.map(([a, b]) => `<i class="${a > b ? 'w' : 'l'}">${a}:${b}</i>`).join('')}</span><span class="badge sm ${g.won ? 'win' : g.won === false ? 'loss' : ''}">${g.won ? 'S' : g.won === false ? 'N' : '–'}</span></button>`;
+  showSheet(`<div class="ph">${avatar(fullName(p.name))}<div><h3 class="sheet-title">${esc(fullName(p.name))}</h3><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'} · Siegquote ${p.q} %</div></div></div>
+    <div class="st-grid">${tile(`${p.e[0]}:${p.e[1]}`, 'Einzel')}${tile(`${p.d[0]}:${p.d[1]}`, 'Doppel')}${tile(`${p.sets[0]}:${p.sets[1]}`, 'Sätze')}${tile(`${p.tb[0]}:${p.tb[1]}`, 'Match-Tiebreaks')}</div>
+    ${lk.length ? `<h4 class="st-h">LK-Verlauf</h4><p class="st-p">${lkTxt}</p>${lkChart(lk)}` : ''}
+    ${partners.length ? `<h4 class="st-h">Doppelpartner</h4>${partners.map(([n, [w, l]], i) => `<div class="pair"><span>${i === 0 && w ? '⭐ ' : ''}${esc(fullName(n))}</span><b>${w}:${l}</b></div>`).join('')}` : ''}
+    <h4 class="st-h">Alle Spiele</h4><div class="st-list">${p.games.sort((a, b) => parseDate(a.m.date) - parseDate(b.m.date)).map(gameRow).join('')}</div>`);
+}
+
+// ---------- Gegner-Check ----------
+async function openOpponent(team) {
+  const g = group(); if (!g) return;
+  if (CLUB.test(team)) return openStats('points');
+  const row = g.table.find((r) => r.team === team);
+  const theirs = g.matches.filter((m) => m.home === team || m.guest === team);
+  const played = theirs.filter((m) => nums(m.result)).sort((a, b) => parseDate(a.date) - parseDate(b.date));
+  const res = (m) => { const r = nums(m.result), h = m.home === team; return resCls(h ? r[0] : r[1], h ? r[1] : r[0]); };
+  const h2h = theirs.filter(isOurs);
+  showSheet(`<div id="oppSheet"><h3 class="sheet-title">Gegner-Check: ${esc(team)}</h3>
+    ${row ? `<div class="st-grid">${tile(`${row.rank}.`, `von ${g.table.length} in der Tabelle`)}${tile(esc(row.points), 'Punkte')}${tile(`${row.won}-${row.draw}-${row.lost}`, 'Siege · Unent. · Niederl.')}${tile(esc(row.matches), 'Matches')}</div>` : ''}
+    ${played.length ? `<h4 class="st-h">Form</h4>${formDots(played.map(res).map((c) => (c === 'd' ? 'draw' : c)))}` : ''}
+    <h4 class="st-h">Gegen uns</h4>${h2h.length ? h2h.map(matchRow).join('') : '<p class="muted small">In dieser Saison noch kein Duell.</p>'}
+    <div id="oppPlayers"></div>
+    <h4 class="st-h">Ihre Spiele</h4>${played.filter((m) => !isOurs(m)).map(matchRow).join('') || '<p class="muted small">Noch keine anderen Spiele.</p>'}</div>`);
+  const games = teamGames(await groupReports(), (n) => n === team);
+  const ps = playerStats(games).filter((p) => p.lk.length);
+  const box = $('#oppPlayers'); if (!box || !ps.length) return;
+  const top = ps.map((p) => ({ ...p, best: Math.min(...p.lk.map((x) => x.lk)) })).sort((a, b) => a.best - b.best).slice(0, 6);
+  box.innerHTML = `<h4 class="st-h">Ihre stärksten Spieler</h4><div class="muted small" style="margin-bottom:6px">Nach bester LK in dieser Saison, mit Bilanz im Einzel.</div>` +
+    top.map((p) => `<div class="pair"><span>${esc(fullName(p.name))} <em class="muted">LK ${lkFmt(p.best)}</em></span><b>${p.e[0]}:${p.e[1]}</b></div>`).join('');
+}
+
 async function openReport(url) {
   const m = allMatches().find((x) => x.report === url);
   if (!m) return;
@@ -736,7 +1030,8 @@ async function viewChat() {
 }
 
 async function viewTeam() {
-  const seg = `<div class="filter"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button></div>`;
+  const seg = `<div class="filter"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button><button class="chip ${S.teamView === 'stats' ? 'on' : ''}" data-teamview="stats">Statistik</button></div>`;
+  if (S.teamView === 'stats') return viewPlayerStats(seg);
   const roster = await S.api.roster(S.team);
   if (S.teamView === 'squad') {
     const canEdit = hasRight(S.me, 'roster');
@@ -863,17 +1158,19 @@ function confirmSheet(title, text, okLabel, onOk) {
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-chanmenu]')) { e.preventDefault(); toggleChanMenu(); buzz(8); return; }
   if (!e.target.closest('#chanMenu')) { const m = $('#chanMenu'); if (m && !m.hidden) toggleChanMenu(false); }
-  const b = e.target.closest('button, [data-hint], [data-loginmode], [data-closesheet]'); if (!b) return;
+  const b = e.target.closest('button, [data-hint], [data-loginmode], [data-closesheet], [data-opp], [data-player]'); if (!b) return;
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
     if (d.team) { if (d.team === S.team) return; S.team = d.team; store.set('tci-team', S.team); S.draft = null; S.lineupMatch = null; return render(); }
-    if (d.go === 'team') S.teamView = 'lineup';
-    if (d.tab || d.go) {
-      const t = d.tab || d.go;
+    let go = d.go;
+    if (go === 'team') S.teamView = 'lineup';
+    if (go === 'stats') { closeSheet(true); S.teamView = 'stats'; go = 'team'; }
+    if (d.tab || go) {
+      const t = d.tab || go;
       if (d.scope) S.chatTo = d.scope;
       // Nochmal auf den aktiven Tab tippen: nach oben scrollen (wie bei iOS)
-      if (t === S.tab && !d.scope && !d.go) { window.scrollTo({ top: 0, behavior: 'smooth' }); const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; return; }
+      if (t === S.tab && !d.scope && !go) { window.scrollTo({ top: 0, behavior: 'smooth' }); const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; return; }
       S.tab = t; store.set('tci-tab', S.tab); history.replaceState(history.state, '', '#' + S.tab); window.scrollTo(0, 0); return render();
     }
     if (d.liga) { S.ligaView = d.liga; return render(); }
@@ -923,6 +1220,9 @@ document.addEventListener('click', async (e) => {
     if (d.newpoll) { toggleChanMenu(false); S.chatDraft = $('#chatInput')?.value || ''; showSheet(pollFormHtml()); return; }
     if (d.chatto) { toggleChanMenu(false); S.chatDraft = $('#chatInput')?.value || ''; if (d.chatto === S.chatTo) return; S.chatTo = d.chatto; buzz(6); await render(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
+    if (d.stats) { buzz(6); return openStats(d.stats); }
+    if (d.opp) { buzz(6); return openOpponent(d.opp); }
+    if (d.player) { buzz(6); return openPlayer(d.player); }
     if ('closesheet' in d) return closeSheet();
     if (d.loginmode) { e.preventDefault(); const em = $('#le')?.value || ''; $('#view').innerHTML = viewLogin(d.loginmode); $('#le').value = em; (em ? ($('#ln') || $('#lp')) : ($('#ln') || $('#le')))?.focus(); return; }
     if (d.resetpw) {

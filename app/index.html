@@ -493,7 +493,7 @@
   #dock { bottom: max(6px, calc(var(--safe-b) - 20px)); }
   main { padding-bottom: calc(140px + var(--safe-b)); }
   /* Chat-Kanal: Standard "An alle", lange drücken für eine Mannschaft */
-  .chanbar { position: relative; z-index: 6; margin-bottom: 14px; text-align: center; }
+  .chanbar { position: relative; z-index: 3; margin-bottom: 14px; text-align: center; }
   .chan { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--glass-bd); border-radius: 999px; padding: 8px 8px 8px 20px; min-height: 40px;
     font: 600 14px var(--head); color: #fff; background: linear-gradient(180deg, rgba(31,111,163,.95), rgba(0,81,126,.95));
     box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 20px -8px rgba(0,81,126,.7); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: pointer; }
@@ -508,6 +508,17 @@
   .chanmenu button.on { background: var(--glass-in); color: var(--accent); font-weight: 600; }
   .chanmenu { background: color-mix(in srgb, var(--card) 90%, transparent); }
   .login .pushok { font-size: 13px; margin: 2px 0 14px; align-items: flex-start; }
+  /* Schreibfeld im Chat hervorheben */
+  .chatform { border-top: 0; margin: 6px -8px -8px; padding: 10px; border-radius: 20px;
+    background: color-mix(in srgb, var(--blue) 13%, var(--card)); border: 2px solid color-mix(in srgb, var(--blue) 55%, transparent);
+    box-shadow: 0 10px 24px -14px rgba(0,81,126,.55); }
+  .chatform .sendrow .btn.sm { padding: 8px 11px; font-size: 14px; } .chatform .row label.check { font-size: 12px; }
+  .chatform textarea { background: var(--card); border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); box-shadow: inset 0 1px 3px rgba(0,40,70,.10); }
+  .chatform textarea::placeholder { color: color-mix(in srgb, var(--blue) 60%, var(--muted, #888)); }
+  :root[data-theme=dark] .chatform { background: color-mix(in srgb, #4fa3d9 12%, var(--card)); border-color: rgba(120,190,240,.35); }
+  :root[data-theme=dark] .chatform textarea { background: rgba(0,0,0,.25); border-color: rgba(120,190,240,.3); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .chatform { background: color-mix(in srgb, #4fa3d9 12%, var(--card)); border-color: rgba(120,190,240,.35); }
+    :root:not([data-theme=light]) .chatform textarea { background: rgba(0,0,0,.25); border-color: rgba(120,190,240,.3); } }
 </style>
 </head>
 <body>

@@ -478,6 +478,14 @@
   #dock .seg button.on { color: #fff; }
   main { padding-bottom: calc(160px + var(--safe-b)); }
   #toast { bottom: calc(140px + var(--safe-b)); }
+  /* Kompakter Kopf mit fester Höhe (kein Messen mehr, Inhalt rutscht nie darunter) */
+  header { padding: calc(var(--safe-t) + 10px) 18px 12px; }
+  .brand { height: 48px; } .brand img { width: 54px; } .brand h1 { font-size: 20px; }
+  #hdrSpace { height: calc(var(--safe-t) + 70px) !important; }
+  body.scrolled header { padding-top: calc(var(--safe-t) + 6px); padding-bottom: 8px; }
+  body.scrolled .brand { height: 38px; }
+  body.scrolled .brand img { transform: scale(.7); }
+  body.scrolled .brand h1 { transform: translateX(-16px) scale(.88); }
 </style>
 </head>
 <body>

@@ -632,6 +632,8 @@
   body::before { animation: none !important; }
   header::after { animation: none; }
   body.chatmode .chatform.wa textarea, body.chatmode .waplus, .daysep span { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  /* Kein Warten auf Doppeltipp-Zoom: Tipper lösen sofort aus */
+  button, a, label, summary, select, input { touch-action: manipulation; }
 </style>
 </head>
 <body>

@@ -367,7 +367,7 @@ function pollCard(p) {
 }
 
 async function viewHome() {
-  let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint();
+  let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint() + pushHint();
   const next = upcomingMatches()[0];
   const lineups = await S.api.lineups(S.team);
   if (next) {
@@ -404,6 +404,13 @@ async function viewHome() {
   return html;
 }
 
+// Hinweis zum Einschalten der Benachrichtigungen, solange man noch nicht gefragt wurde
+function pushHint() {
+  if (S.api.demo || !('Notification' in window) || Notification.permission !== 'default') return '';
+  if (!(matchMedia('(display-mode: standalone)').matches || navigator.standalone) && /iPhone|iPad|iPod/.test(navigator.userAgent)) return '';
+  return `<section class="card install"><b>Benachrichtigungen einschalten?</b> Dann siehst du neue Chat-Nachrichten, Umfragen und Aufstellungen sofort auf dem Handy.
+    <button class="btn fill sm" data-push style="margin-top:10px">Einschalten</button></section>`;
+}
 function installHint() {
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || store.get('tci-hint', 0)) return '';
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -597,7 +604,7 @@ function viewMe() {
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
       ['dark', 'Dunkel', '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>']].map(([k, n, p]) =>
       `<button data-theme="${k}" class="${(store.get('tci-theme', 'auto')) === k ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${p}</svg>${n}</button>`).join('')}</div>`) +
-    card('Push-Nachrichten', `<p class="muted small">Benachrichtigung bei Umfragen (z. B. Donnerstag fürs Freitagstraining), Ankündigungen und Aufstellungen.
+    card('Push-Nachrichten', `<p class="muted small">Benachrichtigung bei neuen Chat-Nachrichten, Umfragen (z. B. Donnerstag fürs Freitagstraining), Ankündigungen und Aufstellungen.
       Auf dem iPhone geht das nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).</p>
       <button class="btn fill" data-push>Push-Nachrichten aktivieren</button>`) +
     (S.api.demo ? card('Demo', '<button class="btn" data-resetdemo>Demo-Daten zurücksetzen</button>') : card('', '<button class="btn" data-logout>Abmelden</button>'));
@@ -678,7 +685,7 @@ document.addEventListener('click', async (e) => {
     }
     if ('savename' in d) { await S.api.updateProfile(S.me.id, { name: $('#myName').value.trim() || S.me.name }); S.me = await S.api.session(); toast('Gespeichert'); return render(); }
     if ('push' in d) {
-      const r = await S.api.enablePush();
+      const r = await S.api.enablePush(); if (r === 'ok' || r === 'denied') render();
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
     }
     if ('logout' in d) return S.api.signOut();

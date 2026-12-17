@@ -186,7 +186,7 @@ $$;
 revoke all on function public.check_push_secret(text) from public, anon, authenticated;
 grant execute on function public.check_push_secret(text) to service_role;
 
-create or replace function public.notify(p_team text, p_title text, p_body text, p_url text default './')
+create or replace function public.notify(p_team text, p_title text, p_body text, p_url text default './', p_exclude uuid default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare fn_url text := (select value from settings where key = 'push_function_url');
         fn_key text := (select decrypted_secret from vault.decrypted_secrets where name = 'push_secret');
@@ -194,21 +194,26 @@ begin
   if fn_url is null or fn_key is null then return; end if;
   perform net.http_post(url := fn_url,
     headers := jsonb_build_object('Content-Type','application/json','x-push-secret',fn_key),
-    body := jsonb_build_object('team',p_team,'title',p_title,'body',p_body,'url',p_url));
+    body := jsonb_build_object('team',p_team,'title',p_title,'body',p_body,'url',p_url,'exclude',p_exclude));
 end $$;
-revoke all on function public.notify(text,text,text,text) from public, anon, authenticated;
+revoke all on function public.notify(text,text,text,text,uuid) from public, anon, authenticated;
 
+-- Jede Chat-Nachricht schickt eine Benachrichtigung (nicht an den Absender)
 create or replace function public.on_message() returns trigger language plpgsql security definer set search_path = public as $$
+declare who text := coalesce((select name from profiles where id = new.profile_id), 'TCI');
+        chan text := case new.team when 'h30' then 'Herren 30' when 'h40' then 'Herren 40' else 'Alle' end;
 begin
   if new.announcement then
-    perform notify(new.team, 'Ankündigung', left(new.body, 140), './#chat');
+    perform notify(new.team, 'Ankündigung von ' || who, left(new.body, 140), './#chat', new.profile_id);
+  else
+    perform notify(new.team, who || ' · ' || chan, left(new.body, 140), './#chat', new.profile_id);
   end if;
   return new;
 end $$;
 create trigger messages_push after insert on public.messages for each row execute function public.on_message();
 
 create or replace function public.on_poll() returns trigger language plpgsql security definer set search_path = public as $$
-begin perform notify(new.team, 'Neue Umfrage', new.question, './#chat'); return new; end $$;
+begin perform notify(new.team, 'Neue Umfrage', new.question, './#chat', new.created_by); return new; end $$;
 create trigger polls_push after insert on public.polls for each row execute function public.on_poll();
 
 create or replace function public.on_lineup() returns trigger language plpgsql security definer set search_path = public as $$

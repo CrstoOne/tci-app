@@ -28,13 +28,14 @@ Deno.serve(async (req) => {
   if (!secret || ok !== true) return new Response("forbidden", { status: 403 });
 
   await setupVapid(db);
-  const { team, title, body, url } = await req.json();
+  const { team, title, body, url, exclude } = await req.json();
 
   // Alle freigeschalteten Nutzer des Teams (team "alle" = jeder)
   let q = db.from("profiles").select("id").eq("approved", true);
   if (team && team !== "alle") q = q.contains("teams", [team]);
   const { data: people } = await q;
-  const ids = (people ?? []).map((p) => p.id);
+  // Absender selbst bekommt keine Benachrichtigung
+  const ids = (people ?? []).map((p) => p.id).filter((id) => id !== exclude);
   if (!ids.length) return Response.json({ sent: 0 });
 
   const { data: subs } = await db.from("push_subscriptions").select("endpoint, subscription").in("profile_id", ids);

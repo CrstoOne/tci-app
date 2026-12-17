@@ -158,7 +158,14 @@ create policy "Stimmen lesen" on public.poll_votes for select using (public.is_m
 create policy "Selbst abstimmen" on public.poll_votes for all using (profile_id = auth.uid() and public.is_member())
   with check (profile_id = auth.uid() and public.is_member());
 
-create policy "Chat lesen" on public.messages for select using (public.is_member());
+-- Chat erst ab Beitritt (profiles.created_at) sichtbar; Admin sieht alles.
+create or replace function public.chat_visible(t text, ts timestamptz)
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select coalesce((select approved and (role = 'admin' or ((t = 'alle' or t = any(teams)) and ts >= created_at))
+    from public.profiles where id = auth.uid()), false) $$;
+revoke execute on function public.chat_visible(text, timestamptz) from public, anon;
+grant execute on function public.chat_visible(text, timestamptz) to authenticated;
+create policy "Chat lesen" on public.messages for select to authenticated using (public.chat_visible(team, created_at));
 create policy "Chat schreiben" on public.messages for insert with check (
   profile_id = auth.uid() and public.is_member() and (not announcement or public.has_right('announce')));
 create policy "Eigene Nachricht löschen" on public.messages for delete using (profile_id = auth.uid() or public.is_admin());

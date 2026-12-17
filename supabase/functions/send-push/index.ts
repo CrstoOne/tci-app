@@ -30,9 +30,10 @@ Deno.serve(async (req) => {
   await setupVapid(db);
   const { team, title, body, url, exclude } = await req.json();
 
-  // Alle freigeschalteten Nutzer des Teams (team "alle" = jeder)
+  // Alle freigeschalteten Nutzer des Teams (team "alle" = jeder, "admins" = nur Admins, z. B. bei neuen Anmeldungen)
   let q = db.from("profiles").select("id").eq("approved", true);
-  if (team && team !== "alle") q = q.contains("teams", [team]);
+  if (team === "admins") q = q.eq("role", "admin");
+  else if (team && team !== "alle") q = q.contains("teams", [team]);
   const { data: people } = await q;
   // Absender selbst bekommt keine Benachrichtigung
   const ids = (people ?? []).map((p) => p.id).filter((id) => id !== exclude);

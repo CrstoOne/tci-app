@@ -634,6 +634,13 @@
   body.chatmode .chatform.wa textarea, body.chatmode .waplus, .daysep span { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   /* Kein Warten auf Doppeltipp-Zoom: Tipper lösen sofort aus */
   button, a, label, summary, select, input { touch-action: manipulation; }
+  /* Admin: Zähler für neue Anmeldungen */
+  nav.tabs button[data-badge]::after { content: attr(data-badge); position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px; background: var(--red); color: #fff; font: 700 11px/18px var(--head); text-align: center; box-shadow: 0 0 0 2px var(--card); }
+  .newreg { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+    border: 2px solid color-mix(in srgb, var(--red) 55%, transparent) !important; }
+  .newreg b { display: block; font: 600 15px/1.3 var(--head); color: var(--ink); } .newreg > span:nth-child(2) { flex: 1; }
+  .nr-dot { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #fff; font: 700 15px var(--head); }
 </style>
 </head>
 <body>

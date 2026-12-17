@@ -307,6 +307,20 @@ function upcomingMatches() {
 // ------------------------------------------------------------------
 // Darstellung
 // ------------------------------------------------------------------
+// Admin: Zähler für wartende Anmeldungen am "Rechte"-Tab (und Hinweis auf Start)
+let badgeT = 0;
+function updateBadge() {
+  if (S.me?.role !== 'admin') return;
+  clearTimeout(badgeT);
+  badgeT = setTimeout(async () => {
+    try {
+      const n = (await S.api.profiles()).filter((p) => !p.approved).length;
+      const b = document.querySelector('[data-tab="admin"]');
+      if (n) b.dataset.badge = n; else delete b.dataset.badge;
+      if (n !== S.pending) { S.pending = n; if (S.tab === 'home') render(); }
+    } catch {}
+  }, 300);
+}
 let renderSeq = 0, shownHtml = '';
 const viewKey = (tab) => JSON.stringify([tab, S.team, S.ligaView, S.gamesFilter, S.teamView, S.squadFilter, S.lineupMatch, S.me?.id]);
 // Start und Team im Hintergrund vorbereiten, damit der erste Wechsel dorthin sofort da ist
@@ -328,6 +342,7 @@ async function render() {
   $('#teamSwitch').style.setProperty('--n', teams.length || 1);
   $('#who').innerHTML = S.me ? `<button class="avatar ${S.tab === 'me' ? 'on' : ''}" data-go="me" aria-label="Mein Profil">${esc(initials(S.me.name)[0])}</button>` : '';
   document.querySelector('[data-tab="admin"]').hidden = S.me?.role !== 'admin';
+  updateBadge();
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === S.tab); b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'); });
   renderDemoBar();
   const v = $('#view');
@@ -473,6 +488,7 @@ function pollCard(p) {
 
 async function viewHome() {
   let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint() + pushHint();
+  if (S.me.role === 'admin' && S.pending) html += `<button class="card newreg" data-tab="admin"><span class="nr-dot">${S.pending}</span><span><b>${S.pending === 1 ? 'Neue Anmeldung' : S.pending + ' neue Anmeldungen'}</b><span class="muted small">Tippe hier, um freizuschalten.</span></span><span class="pt-go">›</span></button>`;
   // Offene Umfrage (noch nicht abgestimmt) ganz oben, hervorgehoben, direkt abstimmbar
   // Alles gleichzeitig laden statt nacheinander -> Startseite erscheint schneller
   const [pT, pA, lineups, anns] = await Promise.all([S.api.polls(S.team), S.api.polls('alle'), S.api.lineups(S.team), S.api.announcements([S.team, 'alle'])]);
@@ -1064,6 +1080,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   // Live-Änderungen gebündelt übernehmen: im Chat nur den Verlauf, auf Start die Seite (nicht während man tippt)
   let chT = 0;
   S.api.onChange(() => {
+    updateBadge();
     clearTimeout(chT);
     chT = setTimeout(() => {
       if (document.body.classList.contains('sheet-open')) return;

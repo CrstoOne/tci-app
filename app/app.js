@@ -328,42 +328,51 @@ async function render() {
   if (changed) { void v.offsetWidth; countUp(v); }
   S.lastTab = S.tab; S.lastTeam = S.team;
   document.body.classList.toggle('chatmode', S.tab === 'chat');
-  if (S.tab === 'chat') { markSeen(); fitChat(true); const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); } setTimeout(() => fitChat(), 400); setTimeout(() => fitChat(), 950); }
+  if (S.tab === 'chat') {
+    markSeen(); noPageDrag($('#chatForm')); fitChat(true);
+    const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); }
+    if (S.chatStale) { S.chatStale = false; refreshChatList().catch(() => {}); } // zwischengespeicherten Verlauf auffrischen
+  }
 }
 
-// Chat: Schreibfeld knapp über der unteren Leiste fixieren, nur die Nachrichten scrollen.
+// Chat-Aufbau: Die Chat-Fläche ist fest zwischen Kopf und unterer Leiste (bzw. Tastatur) verankert (CSS).
+// Das Skript setzt nur noch EINEN Wert (--chat-b = Abstand unten) statt Höhen zu messen und zu rechnen.
+// So scrollt der Verlauf auf dem iPhone nativ und flüssig.
+let chatB = -1;
 function fitChat(toBottom) {
-  const l = $('#chatlist'), card = l && l.closest('.chat'), dock = $('#dock');
-  if (!l || !card || !dock || S.tab !== 'chat') return;
-  // Wer gerade ältere Nachrichten liest, wird nicht nach unten gerissen
-  const atBottom = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
-  window.scrollTo(0, 0);
-  const typing = document.body.classList.contains('typing');
-  const limit = typing ? (window.visualViewport?.height || innerHeight) : dock.offsetTop - 8; // offsetTop ignoriert die Ein-/Ausblend-Animation
-  const free = limit - card.getBoundingClientRect().bottom;
-  l.style.maxHeight = 'none';
-  l.style.height = Math.max(160, l.getBoundingClientRect().height + free) + 'px';
-  if (toBottom === true || atBottom) l.scrollTop = l.scrollHeight;
+  if (S.tab !== 'chat') return;
+  const l = $('#chatlist');
+  const atBottom = l ? l.scrollHeight - l.scrollTop - l.clientHeight < 80 : true;
+  const vv = window.visualViewport, dock = $('#dock');
+  let b;
+  if (document.body.classList.contains('typing') && vv) {
+    if (window.scrollY) window.scrollTo(0, 0); // iOS schiebt sonst die ganze Seite hoch
+    b = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+  } else b = dock ? Math.max(0, Math.round(innerHeight - dock.offsetTop + 6)) : 0; // offsetTop ignoriert die Ein-/Ausblend-Animation
+  if (b !== chatB) { chatB = b; document.documentElement.style.setProperty('--chat-b', b + 'px'); }
+  if (l && (toBottom === true || atBottom)) l.scrollTop = l.scrollHeight;
 }
 window.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
 window.visualViewport?.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
+window.visualViewport?.addEventListener('scroll', () => { if (S.tab === 'chat' && document.body.classList.contains('typing')) fitChat(); });
 // Nur Geräte mit Bildschirmtastatur blenden beim Schreiben die untere Leiste aus
 const touchUI = matchMedia('(pointer: coarse)').matches;
 // iOS: Im Chat soll nur der Verlauf scrollen, nie die ganze Seite (Gummiband-Effekt).
-document.addEventListener('touchstart', (e) => {
-  const l = e.target.closest?.('#chatlist'); if (!l) return;
-  if (l.scrollTop <= 0) l.scrollTop = 1;
-  else if (l.scrollTop + l.clientHeight >= l.scrollHeight) l.scrollTop = l.scrollHeight - l.clientHeight - 1;
-}, { passive: true });
-document.addEventListener('touchmove', (e) => {
-  if (!document.body.classList.contains('chatmode') || document.body.classList.contains('sheet-open')) return;
-  const l = e.target.closest?.('#chatlist, #chanMenu, textarea');
-  if (!l || l.scrollHeight <= l.clientHeight) e.preventDefault();
-}, { passive: false });
+// Der Verlauf selbst bekommt KEINEN Touch-Listener (früher: 1-Pixel-Trick + blockierendes touchmove,
+// das machte den Scroll-Start auf dem iPhone zäh). Das Gummiband verhindert jetzt CSS (overscroll-behavior).
+function noPageDrag(el) {
+  if (!el || el.dataset.nodrag) return; el.dataset.nodrag = 1;
+  el.addEventListener('touchmove', (e) => {
+    if (!document.body.classList.contains('chatmode') || document.body.classList.contains('sheet-open')) return;
+    const t = e.target.closest?.('#chanMenu, textarea');
+    if (!t || t.scrollHeight <= t.clientHeight) e.preventDefault();
+  }, { passive: false });
+}
+noPageDrag(document.querySelector('header')); noPageDrag(document.getElementById('dock'));
 // Beim Schreiben: untere Leiste ausblenden, Schreibfeld sitzt direkt über der Tastatur.
 let typingT = 0;
-document.addEventListener('focusin', (e) => { if (e.target.id === 'chatInput' && touchUI) { clearTimeout(typingT); document.body.classList.add('typing'); fitChat(); setTimeout(fitChat, 350); } });
-document.addEventListener('focusout', (e) => { if (e.target.id === 'chatInput') typingT = setTimeout(() => { if (document.activeElement?.id === 'chatInput') return; document.body.classList.remove('typing'); fitChat(); setTimeout(fitChat, 400); setTimeout(fitChat, 800); }, 200); });
+document.addEventListener('focusin', (e) => { if (e.target.id === 'chatInput' && touchUI) { clearTimeout(typingT); document.body.classList.add('typing'); fitChat(); setTimeout(fitChat, 300); } });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'chatInput') typingT = setTimeout(() => { if (document.activeElement?.id === 'chatInput') return; document.body.classList.remove('typing'); fitChat(); setTimeout(fitChat, 350); }, 150); });
 
 function renderDemoBar() {
   const bar = $('#demobar');
@@ -647,7 +656,9 @@ async function chatListHtml() {
       ${(() => { const mi = cont ? '' : `${ctag(m.team)}${m.announcement ? '<b>📢 Ankündigung</b> · ' : ''}${mine && !m.announcement ? '' : esc(m.name)}`; return mi ? `<div class="meta">${mi}</div>` : ''; })()}
       <div class="body">${esc(m.body)}<span class="tm">${hm(m.created_at)}${canDel ? `<button class="link del" data-delmsg="${m.id}" aria-label="Nachricht löschen">löschen</button>` : ''}</span></div></div></div>`;
   }).join('');
-  return out || `<div class="chatempty"><b>Noch keine Nachrichten</b><span class="muted small">Schreib die erste Nachricht an ${esc(sc === 'alle' ? 'alle' : TEAMS[sc])}.</span></div>`;
+  const html = out || `<div class="chatempty"><b>Noch keine Nachrichten</b><span class="muted small">Schreib die erste Nachricht an ${esc(sc === 'alle' ? 'alle' : TEAMS[sc])}.</span></div>`;
+  (S.chatCache ||= {})[sc] = html.replace(/ new"/g, '"').replace(/ new /g, ' ');
+  return html;
 }
 // Nur den Verlauf neu laden (z. B. bei neuen Nachrichten), Position und Schreibfeld bleiben erhalten
 async function refreshChatList() {
@@ -666,7 +677,9 @@ async function viewChat() {
   const opts = chatScopes();
   const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
   if (!canAnn) S.ann = false;
-  const list = await chatListHtml();
+  // Zuletzt gesehenen Verlauf sofort zeigen, frische Daten kommen im Hintergrund nach -> Chat öffnet ohne Wartezeit
+  let list = S.chatCache?.[sc];
+  if (list) S.chatStale = true; else list = await chatListHtml();
   const stat = (sc !== 'alle' ? `<span class="team">Nur ${TEAMS[sc]}</span>` : '') + (S.ann ? '<span class="ann">📢 Ankündigung</span>' : '');
   return `<section class="card chat">
     <div id="chatlist">${list}</div>
@@ -911,7 +924,11 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('input', (e) => { if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
-function growInput() { const t = $('#chatInput'); if (!t) return; const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px'; if (t.offsetHeight !== h) fitChat(); }
+function growInput() {
+  const t = $('#chatInput'); if (!t) return;
+  const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px';
+  if (t.offsetHeight !== h) { const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; }
+}
 // Am Computer: Enter sendet, Umschalt+Enter macht eine neue Zeile (am Handy bleibt Enter = neue Zeile)
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'chatInput' && e.key === 'Enter' && !e.shiftKey && !touchUI && !e.isComposing) { e.preventDefault(); $('#chatForm')?.requestSubmit(); }
@@ -928,18 +945,24 @@ let busy = false;
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
-  if (busy) return; // Doppeltes Tippen schickt nichts doppelt
-  const btn = f.querySelector('button:not([type=button])');
-  busy = true; if (btn) btn.disabled = true;
+  const chat = f.id === 'chatForm'; // im Chat darf man direkt weiterschreiben, das Feld ist ja sofort leer
+  if (busy && !chat) return; // Doppeltes Tippen schickt nichts doppelt
+  const btn = chat ? null : f.querySelector('button:not([type=button])');
+  if (!chat) busy = true; if (btn) btn.disabled = true;
   try {
     if (f.id === 'chatForm') {
       const inp = $('#chatInput'), body = inp.value.trim(); if (!body) return;
       const ann = S.ann && hasRight(S.me, 'announce');
-      await S.api.send(chatScope(), body, ann);
+      // Nachricht sofort anzeigen (wie WhatsApp), gespeichert wird im Hintergrund
       S.chatDraft = ''; inp.value = ''; growInput();
+      const l = $('#chatlist'); l?.querySelector('.chatempty')?.remove();
+      l?.insertAdjacentHTML('beforeend', `<div class="mrow mine new pending ${ann ? 'ann' : ''}"><div class="msg mine ${ann ? 'ann' : ''}">${ann ? '<div class="meta"><b>📢 Ankündigung</b></div>' : ''}<div class="body">${esc(body)}<span class="tm">${hm(new Date())} ·</span></div></div></div>`);
+      if (l) l.scrollTop = l.scrollHeight;
+      try { await S.api.send(chatScope(), body, ann); }
+      catch (err) { l?.querySelector('.mrow.pending:last-child')?.remove(); S.chatDraft = inp.value = body; growInput(); throw err; }
       if (ann) { S.ann = false; const a = $('#annBox'); if (a) a.checked = false; chatStat(); toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht'); }
       buzz(6);
-      await refreshChatList(); const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight;
+      await refreshChatList(); const l2 = $('#chatlist'); if (l2) l2.scrollTop = l2.scrollHeight;
       return;
     }
     if (f.id === 'pollForm') {
@@ -958,7 +981,7 @@ document.addEventListener('submit', async (e) => {
     if (f.id === 'forcePwForm') { await S.api.changePassword($('#fp').value); toast('Passwort gespeichert'); location.reload(); return; }
     if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; $('#np').blur(); toast('Passwort geändert'); }
   } catch (err) { toast(errText(err)); }
-  finally { busy = false; if (btn) btn.disabled = false; }
+  finally { if (!chat) busy = false; if (btn) btn.disabled = false; }
 });
 
 // Kopf: fixiert, Platzhalter hält die volle Höhe -> Inhalt springt nie, keine Rückkopplung
@@ -1022,6 +1045,8 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
     }, 250);
   });
   await render();
+  // Chat im Hintergrund vorladen, damit er beim ersten Öffnen sofort da ist
+  if (S.tab !== 'chat') setTimeout(() => { if (S.tab !== 'chat') chatListHtml().catch(() => {}); }, 1500);
   // Benachrichtigungen schon erlaubt (z. B. bei der Registrierung)? Dann dieses Handy still anmelden.
   if (!S.api.demo && 'Notification' in window && Notification.permission === 'granted') S.api.enablePush().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

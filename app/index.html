@@ -618,6 +618,20 @@
   body.chatmode #toast { bottom: auto; top: calc(var(--safe-t) + 78px); transform: translate(-50%, -12px) scale(.95); }
   body.chatmode #toast.on { transform: translate(-50%, 0) scale(1); }
   body.nologin #toast { bottom: calc(24px + var(--safe-b)); }
+  /* ===== Chat als feste Fläche (flüssiges Scrollen auf dem iPhone) ===== */
+  body.chatmode #demobar { display: none !important; }
+  body.chatmode main { position: fixed; z-index: 1; left: 0; right: 0; top: calc(var(--safe-t) + 70px); bottom: var(--chat-b, 90px);
+    margin: 0; padding: 0 !important; max-width: none; display: flex; flex-direction: column; }
+  body.chatmode .card.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.chatmode #chatlist { flex: 1; min-height: 0; height: auto !important; max-height: none !important; overflow-y: auto;
+    overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding-top: 10px; }
+  body.chatmode #chatForm { flex: none; }
+  #chatlist { scroll-behavior: auto; }
+  .mrow.pending .msg { opacity: .75; }
+  /* Leistung: keine Dauer-Animationen und kein Weichzeichnen über scrollendem Inhalt */
+  body::before { animation: none !important; }
+  header::after { animation: none; }
+  body.chatmode .chatform.wa textarea, body.chatmode .waplus, .daysep span { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 </style>
 </head>
 <body>

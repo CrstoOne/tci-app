@@ -520,6 +520,13 @@
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .chatform { background: color-mix(in srgb, #4fa3d9 12%, var(--card)); border-color: rgba(120,190,240,.35); }
     :root:not([data-theme=light]) .chatform textarea { background: rgba(0,0,0,.25); border-color: rgba(120,190,240,.3); } }
   body.chatmode main { padding-bottom: 0 !important; } body.chatmode #chatlist { min-height: 0; }
+  .ctag { display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1; padding: 3px 7px; border-radius: 99px; margin-right: 2px; vertical-align: 1px;
+    background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
+  .ctag.h40 { background: rgba(240,160,48,.18); color: #b86a00; } .ctag.all { background: color-mix(in srgb, var(--muted, #888) 16%, transparent); color: var(--muted, #667); }
+  :root[data-theme=dark] .ctag.h30 { color: #8cc8f0; } :root[data-theme=dark] .ctag.h40 { color: #f3b55c; }
+  .msg.mine .ctag { background: rgba(255,255,255,.22); color: #fff; }
+  .msg.mine.ann .meta { color: var(--muted, #778); } .msg.mine.ann .link { color: var(--blue); } .msg.mine.ann .body { color: var(--ink); }
+  .msg.mine.ann .ctag { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); } .msg.mine.ann .ctag.h40 { background: rgba(240,160,48,.18); color: #b86a00; } .msg.mine.ann .ctag.all { color: var(--muted, #667); }
 </style>
 </head>
 <body>

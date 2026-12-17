@@ -531,13 +531,16 @@ async function viewChat() {
   const bar = `<div class="chanbar"><button class="chan ${sc === 'alle' ? '' : 'team'}" data-chanpress="1">${sc === 'alle' ? 'An alle' : 'Nur ' + TEAMS[sc]}<span class="chev" data-chanmenu="1" aria-label="Mannschaft wählen">▾</span></button>
     <div class="chanmenu" id="chanMenu" hidden>${[...teamsOnly, 'alle'].map((t) => `<button class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'An alle' : 'Nur ' + TEAMS[t]}</button>`).join('')}</div>
     ${sc === 'alle' && teamsOnly.length ? '<div class="muted small chanhint">Lange drücken für nur Herren 30 oder Herren 40</div>' : ''}</div>`;
-  const msgs = await S.api.messages(sc);
-  const polls = await S.api.polls(sc);
+  // "An alle" zeigt den gesamten Verlauf: Alle + eigene Mannschaften, jeweils mit Kanal-Etikett.
+  const srcs = sc === 'alle' ? chatScopes() : [sc];
+  const msgs = (await Promise.all(srcs.map((t) => S.api.messages(t)))).flat();
+  const polls = (await Promise.all(srcs.map((t) => S.api.polls(t)))).flat();
+  const ctag = (t) => sc === 'alle' ? `<span class="ctag ${t === 'alle' ? 'all' : t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</span> ` : '';
   const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
   const items = [...msgs.map((m) => ({ k: 'm', t: m.created_at, m })), ...polls.map((p) => ({ k: 'p', t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
   return bar + `<section class="card chat">
-    <div id="chatlist">${items.map(({ k, m, p }) => k === 'p' ? `<div class="mrow prow"><div class="msg pmsg"><div class="meta"><b class="ptag">Umfrage</b> · ${esc(p.by)} · ${fmtShort(p.created_at)}</div>${pollCard(p)}</div></div>` : `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
-      <div class="meta">${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
+    <div id="chatlist">${items.map(({ k, m, p }) => k === 'p' ? `<div class="mrow prow"><div class="msg pmsg"><div class="meta">${ctag(p.team)}<b class="ptag">Umfrage</b> · ${esc(p.by)} · ${fmtShort(p.created_at)}</div>${pollCard(p)}</div></div>` : `<div class="mrow ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">${m.profile_id === S.me.id || m.announcement ? '' : avatar(m.name, 'sm')}<div class="msg ${m.profile_id === S.me.id ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
+      <div class="meta">${ctag(m.team)}${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
     <form id="chatForm" class="chatform">

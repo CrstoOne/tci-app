@@ -302,12 +302,19 @@ function fitChat() {
   const l = $('#chatlist'), card = l && l.closest('.chat'), dock = $('#dock');
   if (!l || !card || !dock || S.tab !== 'chat') return;
   window.scrollTo(0, 0);
-  const free = dock.getBoundingClientRect().top - 12 - card.getBoundingClientRect().bottom;
+  const typing = document.body.classList.contains('typing');
+  const limit = typing ? (window.visualViewport?.height || innerHeight) - 10 : dock.getBoundingClientRect().top - 12;
+  const free = limit - card.getBoundingClientRect().bottom;
   l.style.maxHeight = 'none';
   l.style.height = Math.max(160, l.getBoundingClientRect().height + free) + 'px';
   l.scrollTop = l.scrollHeight;
 }
-window.addEventListener('resize', () => { if (S.tab === 'chat' && !document.activeElement?.matches?.('textarea,input')) fitChat(); });
+window.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
+window.visualViewport?.addEventListener('resize', () => { if (S.tab === 'chat') fitChat(); });
+// Beim Schreiben: untere Leiste ausblenden, Schreibfeld sitzt direkt über der Tastatur.
+let typingT = 0;
+document.addEventListener('focusin', (e) => { if (e.target.id === 'chatInput') { clearTimeout(typingT); document.body.classList.add('typing'); fitChat(); setTimeout(fitChat, 350); } });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'chatInput') typingT = setTimeout(() => { if (document.activeElement?.id === 'chatInput') return; document.body.classList.remove('typing'); fitChat(); }, 200); });
 
 function renderDemoBar() {
   const bar = $('#demobar');
@@ -748,7 +755,8 @@ document.addEventListener('submit', async (e) => {
       const body = $('#chatInput').value.trim(); if (!body) return;
       await S.api.send(chatScope(), body, !!$('#annBox')?.checked); S.chatDraft = '';
       if ($('#annBox')?.checked) toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht');
-      return render();
+      const keep = document.body.classList.contains('typing');
+      await render(); if (keep) $('#chatInput')?.focus(); return;
     }
     if (f.id === 'pollForm') {
       const dt = $('#pd').value; await S.api.createPoll(chatScope(), $('#pq').value.trim(), dt ? new Date(dt).toISOString() : null);

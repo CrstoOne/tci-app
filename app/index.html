@@ -540,6 +540,8 @@
   .anntog:has(input:checked) { filter: none; opacity: 1; background: linear-gradient(180deg, var(--ball-2), var(--ball)); border-color: transparent; box-shadow: 0 6px 14px -6px rgba(240,140,20,.8); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .chatform .row { flex-wrap: nowrap; }
+  #dock { transition: transform .3s var(--ease), opacity .25s; }
+  body.typing #dock { transform: translate(-50%, 160%); opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>

@@ -293,7 +293,7 @@ async function render() {
   if (v.classList.contains('enter')) countUp(v);
   S.lastTab = S.tab; S.lastTeam = S.team;
   document.body.classList.toggle('chatmode', S.tab === 'chat');
-  if (S.tab === 'chat') { fitChat(); const i = $('#chatInput'); if (i) i.value = S.chatDraft; setTimeout(fitChat, 400); setTimeout(fitChat, 950); }
+  if (S.tab === 'chat') { fitChat(); const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); } setTimeout(fitChat, 400); setTimeout(fitChat, 950); }
 }
 
 // Chat: Schreibfeld knapp über der unteren Leiste fixieren, nur die Nachrichten scrollen.
@@ -302,7 +302,7 @@ function fitChat() {
   if (!l || !card || !dock || S.tab !== 'chat') return;
   window.scrollTo(0, 0);
   const typing = document.body.classList.contains('typing');
-  const limit = typing ? (window.visualViewport?.height || innerHeight) - 10 : dock.getBoundingClientRect().top - 12;
+  const limit = typing ? (window.visualViewport?.height || innerHeight) : dock.getBoundingClientRect().top - 8;
   const free = limit - card.getBoundingClientRect().bottom;
   l.style.maxHeight = 'none';
   l.style.height = Math.max(160, l.getBoundingClientRect().height + free) + 'px';
@@ -536,8 +536,6 @@ async function viewChat() {
   const sc = chatScope();
   // Empfänger-Auswahl sitzt unten im Schreibfeld (Standard: an alle).
   const opts = chatScopes();
-  const picker = opts.length > 1 ? `<span class="chanpick"><button type="button" class="chan ${sc === 'alle' ? '' : 'team'}" data-chanmenu="1" aria-label="Empfänger wählen">${sc === 'alle' ? 'An alle' : TEAMS[sc]}<span class="chev">▴</span></button>
-    <div class="chanmenu" id="chanMenu" hidden>${['alle', ...opts.filter((t) => t !== 'alle')].map((t) => `<button type="button" class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'An alle' : 'Nur ' + TEAMS[t]}</button>`).join('')}</div></span>` : '';
   // "An alle" zeigt den gesamten Verlauf: Alle + eigene Mannschaften, jeweils mit Kanal-Etikett.
   const srcs = sc === 'alle' ? chatScopes() : [sc];
   const msgs = (await Promise.all(srcs.map((t) => S.api.messages(t)))).flat();
@@ -550,10 +548,13 @@ async function viewChat() {
       <div class="meta">${ctag(m.team)}${m.announcement ? '<b>Ankündigung</b> · ' : ''}${esc(m.name)} · ${fmtShort(m.created_at)}
       ${m.profile_id === S.me.id || S.me.role === 'admin' ? `<button class="link" data-delmsg="${m.id}" aria-label="Löschen">löschen</button>` : ''}</div>
       <div class="body">${esc(m.body)}</div></div></div>`).join('') || '<p class="muted">Noch keine Nachrichten.</p>'}</div>
-    <form id="chatForm" class="chatform">
-      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="Nachricht an ${scopeName(sc)} …">${esc(S.chatDraft || '')}</textarea>
-      <div class="row"><span class="leftrow">${picker}${canAnn ? '<label class="anntog" title="Als Ankündigung senden"><input type="checkbox" id="annBox"><span aria-hidden="true">📢</span><span class="sr">Ankündigung</span></label>' : ''}</span>
-      <span class="sendrow">${canPoll ? '<button type="button" class="btn sm" data-newpoll="1" aria-label="Neue Umfrage">+ Umfrage</button>' : ''}<button class="btn fill sm">Senden</button></span></div></form></section>`;
+    <form id="chatForm" class="chatform wa">
+      <div class="wastat" id="waStat">${sc !== 'alle' ? `<span class="team">Nur ${TEAMS[sc]}</span>` : ''}</div>
+      <div class="wabar">${(opts.length > 1 || canAnn || canPoll) ? `<span class="chanpick"><button type="button" class="waplus ${sc !== 'alle' ? 'act' : ''}" data-chanmenu="1" aria-label="Optionen">+</button>
+        <div class="chanmenu" id="chanMenu" hidden>${opts.length > 1 ? '<div class="cm-h">Senden an</div>' + ['alle', ...opts.filter((t) => t !== 'alle')].map((t) => `<button type="button" class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'Alle (Herren 30 + 40)' : 'Nur ' + TEAMS[t]}</button>`).join('') : ''}
+        ${canAnn || canPoll ? '<div class="cm-h">Extras</div>' : ''}${canAnn ? '<label class="cm-ann"><input type="checkbox" id="annBox"> 📢 Als Ankündigung senden</label>' : ''}${canPoll ? '<button type="button" data-newpoll="1">📊 Umfrage erstellen</button>' : ''}</div></span>` : ''}
+        <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Nachricht an ${sc === 'alle' ? 'alle' : TEAMS[sc]}">${esc(S.chatDraft || '')}</textarea>
+        <button class="wasend" aria-label="Senden"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6l-.01 6.53L15 12l-11.61 1.87z"/></svg></button></div></form></section>`;
 }
 
 async function viewTeam() {
@@ -661,7 +662,7 @@ function viewPending() {
 // Ereignisse
 // ------------------------------------------------------------------
 // Chat-Kanal: Tippen auf den Empfänger-Knopf öffnet die Auswahl
-document.addEventListener('change', (e) => { if (e.target.id === 'annBox') { buzz(6); toast(e.target.checked ? '📢 Als Ankündigung markiert' : 'Normale Nachricht'); } });
+document.addEventListener('change', (e) => { if (e.target.id === 'annBox') { buzz(6); toast(e.target.checked ? '📢 Wird als Ankündigung gesendet' : 'Normale Nachricht'); const st = $('#waStat'); if (st) { st.querySelector('.ann')?.remove(); if (e.target.checked) st.insertAdjacentHTML('beforeend', '<span class="ann">📢 Ankündigung</span>'); } $('.waplus')?.classList.toggle('act', e.target.checked || chatScope() !== 'alle'); $('#chanMenu').hidden = true; fitChat(); } });
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-chanmenu]')) { e.preventDefault(); const m = $('#chanMenu'); if (m) { m.hidden = !m.hidden; buzz(8); } return; }
   if (!e.target.closest('#chanMenu')) { const m = $('#chanMenu'); if (m && !m.hidden) m.hidden = true; }
@@ -746,7 +747,8 @@ document.addEventListener('change', async (e) => {
   } catch (err) { toast('Fehler: ' + err.message); render(); }
 });
 
-document.addEventListener('input', (e) => { if (e.target.id === 'chatInput') S.chatDraft = e.target.value; });
+document.addEventListener('input', (e) => { if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
+function growInput() { const t = $('#chatInput'); if (!t) return; const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px'; if (t.offsetHeight !== h) fitChat(); }
 
 document.addEventListener('submit', async (e) => {
   e.preventDefault();

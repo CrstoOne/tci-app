@@ -552,6 +552,28 @@
   .hp-more { display: block; margin: 10px auto 0; }
   :root[data-theme=dark] .hp-badge { color: #f3b55c; }
   .hotpoll .vbtn { background: color-mix(in srgb, var(--blue) 7%, var(--card)); border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent); }
+  /* Chat im WhatsApp-Stil: randlos, schmale Eingabeleiste */
+  body.chatmode main { padding-left: 0 !important; padding-right: 0 !important; max-width: none; }
+  body.chatmode .card.chat { margin: 0; padding: 0; border-radius: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body.chatmode #chatlist { padding: 4px 12px 12px; max-width: 720px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+  .chatform.wa { margin: 0; padding: 8px 8px 8px; border: 0; border-radius: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 20px -14px rgba(0,30,55,.35);
+    background: color-mix(in srgb, var(--card) 82%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
+  .wabar { display: flex; align-items: flex-end; gap: 6px; max-width: 720px; margin: 0 auto; }
+  .chatform.wa textarea { flex: 1; margin: 0; min-height: 40px; max-height: 130px; padding: 9px 15px; border-radius: 21px; resize: none; line-height: 1.35; font-size: 16px;
+    background: var(--card); border: 1px solid var(--line2); box-shadow: none; overflow-y: auto; }
+  .chatform.wa textarea:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 45%, transparent); }
+  .waplus { width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--blue); font: 300 30px/1 var(--body); cursor: pointer; display: grid; place-items: center; padding: 0 0 3px; }
+  .waplus.act { background: linear-gradient(180deg, var(--ball-2), var(--ball)); color: var(--navy-1, #08283e); }
+  .wasend { width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; color: #fff; background: linear-gradient(160deg, #1479b3, var(--blue)); display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 14px -6px rgba(0,81,126,.8); padding: 0 0 0 3px; }
+  .wastat { display: flex; gap: 6px; max-width: 720px; margin: 0 auto; padding-left: 46px; } .wastat:empty { display: none; } .wastat:not(:empty) { margin-bottom: 6px; }
+  .wastat span { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: rgba(240,160,48,.18); color: #b86a00; }
+  .wastat span.team { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
+  :root[data-theme=dark] .wastat span { color: #f3b55c; } :root[data-theme=dark] .wastat span.team { color: #8cc8f0; }
+  .chanpick .chanmenu { left: 0; min-width: 240px; background: var(--card) !important; }
+  .cm-h { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 8px 14px 2px; }
+  .cm-ann { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 12px; font: 500 15px var(--head); color: var(--ink); cursor: pointer; margin: 0; }
+  .cm-ann input { width: 18px; height: 18px; margin: 0; }
+  body.chatmode.typing .chatform.wa { padding-bottom: max(8px, var(--safe-b)); }
 </style>
 </head>
 <body>

@@ -287,6 +287,10 @@
   .st-more { display: block; margin: 12px auto 0; padding: 6px 10px; font-size: 13px; font-weight: 500; }
   .stats > button:active, .st-row:active, tr.tap:active td { transform: scale(.98); }
   tr.tap { cursor: pointer; } .center { text-align: center; }
+  .steps { margin: 12px 0 8px; padding: 0; list-style: none; counter-reset: st; }
+  .steps li { counter-increment: st; position: relative; padding: 6px 0 6px 38px; font-size: 14px; line-height: 1.45; }
+  .steps li::before { content: counter(st); position: absolute; left: 0; top: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--blue-soft); color: var(--accent); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  #guide .filter { margin-top: 8px; } #guide [data-installnow] { margin-top: 10px; }
   .board-btns { display: flex; gap: 8px; flex: none !important; }
   .board-btn.ghost { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
   .st-sub { margin: -8px 0 12px; } .st-chips { margin-bottom: 12px; }

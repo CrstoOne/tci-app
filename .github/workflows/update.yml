@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: https://crstoone.github.io/tci-app/
     steps:
       - name: Nur um 8, 12, 18 Uhr (Europe/Berlin)
         id: gate
@@ -70,6 +70,30 @@ jobs:
         with:
           path: app
 
-      - id: deploy
+      # GitHub meldet direkt nach dem Hochladen manchmal "artifact not found".
+      # Darum kurz warten und bei Bedarf bis zu zweimal neu versuchen, statt Fehler-Mails zu schicken.
+      - name: Kurz warten
         if: steps.gate.outputs.run == 'true'
+        run: sleep 15
+
+      - id: deploy1
+        if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Warten vor 2. Versuch
+        if: steps.gate.outputs.run == 'true' && steps.deploy1.outcome == 'failure'
+        run: sleep 45
+
+      - id: deploy2
+        if: steps.gate.outputs.run == 'true' && steps.deploy1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Warten vor 3. Versuch
+        if: steps.gate.outputs.run == 'true' && steps.deploy2.outcome == 'failure'
+        run: sleep 90
+
+      - id: deploy
+        if: steps.gate.outputs.run == 'true' && steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v4

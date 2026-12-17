@@ -70,6 +70,7 @@ function demoApi() {
     async signOut() {},
     async profiles() { return db.profiles; },
     async updateProfile(id, patch) { Object.assign(prof(id), patch); save(); },
+    async deleteUser(id) { db.profiles = db.profiles.filter((p) => p.id !== id); db.votes = db.votes.filter((v) => v.profile_id !== id); db.roster.forEach((r) => { if (r.profile_id === id) r.profile_id = null; }); save(); },
     async roster(team) { return db.roster.filter((r) => r.team === team).sort((a, b) => a.rank - b.rank); },
     async setSquad(id, v) { db.roster.find((r) => r.id === id).in_squad = v; save(); },
     async linkPlayer(rosterId, profileId) { db.roster.find((r) => r.id === rosterId).profile_id = profileId || null; save(); },
@@ -162,6 +163,10 @@ function liveApi() {
     async changePassword(password) {
       ok(await sb.auth.updateUser({ password }));
       await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
+    },
+    async deleteUser(userId) {
+      const { data, error } = await sb.functions.invoke('admin-delete-user', { body: { user_id: userId } });
+      if (error || data?.error) throw new Error(data?.error || error.message);
     },
     async resetPassword(userId) {
       const { data, error } = await sb.functions.invoke('admin-reset-password', { body: { user_id: userId } });
@@ -572,6 +577,7 @@ async function viewAdmin() {
     ${p.role === 'player' ? `<div class="rights"><span class="lab">Zusätzliche Rechte</span>${RIGHTS.map(([k, n]) => `<label class="check"><input type="checkbox" data-right="${p.id}" value="${k}" ${p[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div>`
       : `<div class="muted small">${p.role === 'admin' ? 'Admin: darf alles.' : 'Captain: darf Ankündigungen, Umfragen, Aufstellung und Kader.'}</div>`}
     ${!S.api.demo && p.id !== S.me.id ? `<button class="btn sm" data-resetpw="${p.id}" data-resetname="${esc(p.name)}">Passwort zurücksetzen</button><div class="muted small" id="pw-${p.id}"></div>` : ''}
+    ${p.id !== S.me.id ? `<button class="link danger deluser" data-deluser="${p.id}" data-delname="${esc(p.name)}">${p.approved ? 'Aus der App entfernen' : 'Anmeldung ablehnen'}</button>` : ''}
   </div>`;
   return (pending.length ? card(`Neue Anmeldungen (${pending.length})`, pending.map(row).join('')) : '') +
     card('Rechte verwalten', `<p class="muted small">Hier legst du fest, wer was darf. Captains dürfen automatisch alles rund um ihre Mannschaft. Spielern kannst du einzelne Rechte geben.</p>` +
@@ -663,6 +669,14 @@ document.addEventListener('click', async (e) => {
       $('#pw-' + d.resetpw).innerHTML = `Vorläufiges Passwort: <b class="mono">${esc(pw)}</b><br>Gib es ${esc(d.resetname)} weiter. Unter „Ich“ lässt es sich ändern.`;
       return;
     }
+    if (d.deluser) {
+      return showSheet(`<h3 class="sheet-title">${esc(d.delname)} entfernen?</h3>
+        <p>${esc(d.delname)} kann sich danach nicht mehr anmelden und bekommt keine Benachrichtigungen mehr. Abstimmungen werden gelöscht, alte Chat-Nachrichten bleiben als „Gelöscht“ stehen.</p>
+        <p class="muted small">Das lässt sich nicht rückgängig machen. Wer wieder dabei sein soll, kann sich einfach neu registrieren.</p>
+        <button class="btn fill danger" data-deluserok="${d.deluser}" data-delname="${esc(d.delname)}">Ja, entfernen</button>
+        <button class="btn" data-closesheet style="margin-top:10px">Abbrechen</button>`);
+    }
+    if (d.deluserok) { await S.api.deleteUser(d.deluserok); closeSheet(); toast(d.delname + ' wurde entfernt'); return render(); }
     if ('resetdemo' in d) return S.api.resetDemo();
   } catch (err) { toast('Fehler: ' + err.message); }
 });

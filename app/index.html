@@ -542,6 +542,16 @@
   .chatform .row { flex-wrap: nowrap; }
   #dock { transition: transform .3s var(--ease), opacity .25s; }
   body.typing #dock { transform: translate(-50%, 160%); opacity: 0; pointer-events: none; }
+  /* Offene Umfrage auf Start */
+  .hotpoll { position: relative; border: 2px solid transparent !important; background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(135deg, var(--ball-2), var(--ball), #1f6fa3) border-box !important;
+    box-shadow: 0 18px 40px -18px rgba(240,140,20,.6), 0 0 0 4px rgba(240,160,48,.12) !important; }
+  .hp-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .hp-badge { display: inline-flex; align-items: center; gap: 7px; font: 700 12px var(--head); letter-spacing: .04em; text-transform: uppercase; color: #c06d00; }
+  .hp-badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--ball); box-shadow: 0 0 0 0 rgba(240,160,48,.7); animation: hpPulse 1.6s infinite; }
+  @keyframes hpPulse { 70% { box-shadow: 0 0 0 9px rgba(240,160,48,0); } 100% { box-shadow: 0 0 0 0 rgba(240,160,48,0); } }
+  .hp-more { display: block; margin: 10px auto 0; }
+  :root[data-theme=dark] .hp-badge { color: #f3b55c; }
+  .hotpoll .vbtn { background: color-mix(in srgb, var(--blue) 7%, var(--card)); border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent); }
 </style>
 </head>
 <body>

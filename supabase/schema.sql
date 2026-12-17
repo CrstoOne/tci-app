@@ -234,13 +234,11 @@ create trigger lineups_push after insert or update on public.lineups for each ro
 
 -- ---------- Jeden Donnerstag: Trainings-Umfrage für Freitag ----------
 create or replace function public.weekly_training_poll() returns void language plpgsql security definer set search_path = public as $$
-declare t text;
 begin
-  foreach t in array array['h30','h40'] loop
-    insert into polls (team, question, event_at, auto)
-    values (t, 'Training morgen (Freitag) – bist du dabei?',
-            (date_trunc('day', now() at time zone 'Europe/Berlin') + interval '1 day 18 hours') at time zone 'Europe/Berlin', true);
-  end loop;
+  -- Eine gemeinsame Umfrage für Herren 30 und Herren 40
+  insert into polls (team, question, event_at, auto)
+  values ('alle', 'Training morgen (Freitag) – bist du dabei?',
+          (date_trunc('day', now() at time zone 'Europe/Berlin') + interval '1 day 18 hours') at time zone 'Europe/Berlin', true);
 end $$;
 -- Donnerstag 10:00 Uhr deutscher Zeit (pg_cron rechnet in UTC: 9 Uhr Winter / 8 Uhr Sommer -> wir nehmen 9 UTC)
 select cron.schedule('training-poll', '0 9 * * 4', $$select public.weekly_training_poll()$$);

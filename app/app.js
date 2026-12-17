@@ -31,7 +31,7 @@ function demoApi() {
     lk: (8 + i * 0.6).toFixed(1).replace('.', ','), rank: i + 1, is_captain_nuliga: i === 2, in_squad: i < 8, profile_id: null,
   }));
   const seed = {
-    v: 4,
+    v: 5,
     profiles: [
       { id: 'u1', name: 'Christian', email: 'du@example.com', role: 'admin', teams: ['h30', 'h40'], approved: true, can_announce: true, can_polls: true, can_lineup: true, can_roster: true },
       { id: 'u2', name: 'Captain Herren 30', email: 'captain30@example.com', role: 'captain', teams: ['h30'], approved: true },
@@ -41,12 +41,11 @@ function demoApi() {
     ],
     roster: [...mkRoster('h30', 14, 0), ...mkRoster('h40', 10, 5)],
     polls: [
-      { id: 1, team: 'h30', question: 'Training morgen (Freitag) – bist du dabei?', event_at: nextFriday(), options: ['Ja', 'Nein', 'Vielleicht'], auto: true, created_at: new Date().toISOString() },
-      { id: 2, team: 'h40', question: 'Training morgen (Freitag) – bist du dabei?', event_at: nextFriday(), options: ['Ja', 'Nein', 'Vielleicht'], auto: true, created_at: new Date().toISOString() },
+      { id: 1, team: 'alle', question: 'Training morgen (Freitag) – bist du dabei?', event_at: nextFriday(), options: ['Ja', 'Nein', 'Vielleicht'], auto: true, created_at: new Date().toISOString() },
     ],
     votes: [
       { poll_id: 1, profile_id: 'u2', answer: 'Ja' }, { poll_id: 1, profile_id: 'u3', answer: 'Vielleicht' },
-      { poll_id: 1, profile_id: 'u4', answer: 'Ja' }, { poll_id: 2, profile_id: 'u4', answer: 'Nein' },
+      { poll_id: 1, profile_id: 'u4', answer: 'Ja' },
     ],
     messages: [
       { id: 1, team: 'h30', profile_id: 'u2', body: 'Saisonvorbereitung startet im März, Hallentermine folgen.', announcement: true, created_at: ago(26) },
@@ -388,6 +387,11 @@ function pollCard(p) {
 
 async function viewHome() {
   let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint() + pushHint();
+  // Offene Umfrage (noch nicht abgestimmt) ganz oben, hervorgehoben, direkt abstimmbar
+  const open = [...await S.api.polls(S.team), ...await S.api.polls('alle')].filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && !(p.votes || []).some((v) => v.profile_id === S.me.id))
+    .sort((a, b) => new Date(a.event_at || a.created_at) - new Date(b.event_at || b.created_at));
+  if (open.length) html += `<section class="card hotpoll"><div class="hp-top"><span class="hp-badge"><i></i>Offene Umfrage</span><span class="ctag ${open[0].team === 'alle' ? 'all' : open[0].team}">${open[0].team === 'alle' ? 'Herren 30 + 40' : TEAMS[open[0].team]}</span></div>${pollCard(open[0])}
+    ${open.length > 1 ? `<button class="link hp-more" data-tab="chat">+ ${open.length - 1} weitere im Chat</button>` : ''}</section>`;
   const next = upcomingMatches()[0];
   const lineups = await S.api.lineups(S.team);
   if (next) {
@@ -416,9 +420,6 @@ async function viewHome() {
       <div class="form">${form.map((c) => `<i class="f-${c || 'd'}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}<span class="muted small">Form</span></div></div></div>
       <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
   }
-  // Offene Umfrage, bei der ich noch nicht abgestimmt habe -> kurzer Hinweis, Abstimmen im Chat
-  const open = [...await S.api.polls(S.team), ...await S.api.polls('alle')].filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && !(p.votes || []).some((v) => v.profile_id === S.me.id));
-  if (open.length) html += `<button class="card polltease" data-tab="chat" data-scope="${open[0].team}"><span class="pt-dot"></span><span><b>${open.length === 1 ? esc(open[0].question) : open.length + ' offene Umfragen'}</b><span class="muted small">Jetzt im Chat abstimmen</span></span><span class="pt-go">›</span></button>`;
   const msgs = [...await S.api.messages(S.team), ...await S.api.messages('alle')].filter((m) => m.announcement).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).slice(-2).reverse();
   if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
   return html;
@@ -541,7 +542,7 @@ async function viewChat() {
   const srcs = sc === 'alle' ? chatScopes() : [sc];
   const msgs = (await Promise.all(srcs.map((t) => S.api.messages(t)))).flat();
   const polls = (await Promise.all(srcs.map((t) => S.api.polls(t)))).flat();
-  const ctag = (t) => sc === 'alle' ? `<span class="ctag ${t === 'alle' ? 'all' : t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</span> ` : '';
+  const ctag = (t) => sc === 'alle' ? `<span class="ctag ${t === 'alle' ? 'all' : t}">${t === 'alle' ? 'Herren 30 + 40' : TEAMS[t]}</span> ` : '';
   const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
   const items = [...msgs.map((m) => ({ k: 'm', t: m.created_at, m })), ...polls.map((p) => ({ k: 'p', t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
   return `<section class="card chat">

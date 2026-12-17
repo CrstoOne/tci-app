@@ -293,8 +293,21 @@ async function render() {
   if (S.lastTab !== S.tab || S.lastTeam !== S.team) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
   if (v.classList.contains('enter')) countUp(v);
   S.lastTab = S.tab; S.lastTeam = S.team;
-  if (S.tab === 'chat') { const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; const i = $('#chatInput'); if (i) i.value = S.chatDraft; }
+  document.body.classList.toggle('chatmode', S.tab === 'chat');
+  if (S.tab === 'chat') { fitChat(); const i = $('#chatInput'); if (i) i.value = S.chatDraft; setTimeout(fitChat, 400); setTimeout(fitChat, 950); }
 }
+
+// Chat: Schreibfeld knapp über der unteren Leiste fixieren, nur die Nachrichten scrollen.
+function fitChat() {
+  const l = $('#chatlist'), card = l && l.closest('.chat'), dock = $('#dock');
+  if (!l || !card || !dock || S.tab !== 'chat') return;
+  window.scrollTo(0, 0);
+  const free = dock.getBoundingClientRect().top - 12 - card.getBoundingClientRect().bottom;
+  l.style.maxHeight = 'none';
+  l.style.height = Math.max(160, l.getBoundingClientRect().height + free) + 'px';
+  l.scrollTop = l.scrollHeight;
+}
+window.addEventListener('resize', () => { if (S.tab === 'chat' && !document.activeElement?.matches?.('textarea,input')) fitChat(); });
 
 function renderDemoBar() {
   const bar = $('#demobar');

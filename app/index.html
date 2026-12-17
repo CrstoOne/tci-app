@@ -492,6 +492,21 @@
   /* Näher an den unteren Rand: den iPhone-Streifen für den Home-Balken nur teilweise freihalten */
   #dock { bottom: max(6px, calc(var(--safe-b) - 20px)); }
   main { padding-bottom: calc(140px + var(--safe-b)); }
+  /* Chat-Kanal: Standard "An alle", lange drücken für eine Mannschaft */
+  .chanbar { position: relative; z-index: 6; margin-bottom: 14px; text-align: center; }
+  .chan { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--glass-bd); border-radius: 999px; padding: 8px 8px 8px 20px; min-height: 40px;
+    font: 600 14px var(--head); color: #fff; background: linear-gradient(180deg, rgba(31,111,163,.95), rgba(0,81,126,.95));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 20px -8px rgba(0,81,126,.7); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: pointer; }
+  .chan.team { background: linear-gradient(180deg, var(--ball-2), var(--ball)); color: var(--navy-1); }
+  .chev { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.22); font-size: 12px; }
+  .chanhint { margin-top: 6px; font-size: 11.5px; }
+  .chanmenu { position: absolute; z-index: 4; left: 50%; top: 48px; transform: translateX(-50%); min-width: 220px; padding: 6px; border-radius: 18px;
+    background: var(--glass); border: 1px solid var(--glass-bd); backdrop-filter: blur(30px) saturate(200%); -webkit-backdrop-filter: blur(30px) saturate(200%);
+    box-shadow: var(--glass-hi), 0 18px 40px -14px rgba(0,30,55,.45); animation: chanpop .25s var(--ease) both; }
+  @keyframes chanpop { from { opacity: 0; transform: translate(-50%, -6px) scale(.97); } }
+  .chanmenu button { display: block; width: 100%; border: 0; background: transparent; padding: 11px 14px; border-radius: 12px; text-align: left; font: 500 15px var(--head); color: var(--ink); cursor: pointer; }
+  .chanmenu button.on { background: var(--glass-in); color: var(--accent); font-weight: 600; }
+  .chanmenu { background: color-mix(in srgb, var(--card) 90%, transparent); }
 </style>
 </head>
 <body>

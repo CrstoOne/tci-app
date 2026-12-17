@@ -495,7 +495,7 @@ function showSheet(html) {
 function closeSheet() { const el = $('#sheet'); if (el) el.remove(); document.body.classList.remove('sheet-open'); }
 
 function chatScopes() { return [...(S.me.teams || []).filter((t) => TEAMS[t]), 'alle']; }
-function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = S.team; return S.chatTo; }
+function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = 'alle'; return S.chatTo; }
 function scopeName(t) { return t === 'alle' ? 'Herren 30 und Herren 40' : TEAMS[t]; }
 function pollFormHtml() {
   return `<h3 class="sheet-title">Neue Umfrage an ${esc(scopeName(chatScope()))}</h3>
@@ -506,7 +506,11 @@ function pollFormHtml() {
 
 async function viewChat() {
   const sc = chatScope();
-  const bar = `<div class="filter scope">${chatScopes().map((t) => `<button class="chip ${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'Alle' : TEAMS[t]}</button>`).join('')}</div>`;
+  // Standard: an alle. Lange drücken (oder Pfeil) öffnet "Nur Herren 30 / Nur Herren 40"
+  const teamsOnly = chatScopes().filter((t) => t !== 'alle');
+  const bar = `<div class="chanbar"><button class="chan ${sc === 'alle' ? '' : 'team'}" data-chanpress="1">${sc === 'alle' ? 'An alle' : 'Nur ' + TEAMS[sc]}<span class="chev" data-chanmenu="1" aria-label="Mannschaft wählen">▾</span></button>
+    <div class="chanmenu" id="chanMenu" hidden>${[...teamsOnly, 'alle'].map((t) => `<button class="${t === sc ? 'on' : ''}" data-chatto="${t}">${t === 'alle' ? 'An alle' : 'Nur ' + TEAMS[t]}</button>`).join('')}</div>
+    ${sc === 'alle' && teamsOnly.length ? '<div class="muted small chanhint">Lange drücken für nur Herren 30 oder Herren 40</div>' : ''}</div>`;
   const msgs = await S.api.messages(sc);
   const polls = await S.api.polls(sc);
   const canAnn = hasRight(S.me, 'announce'), canPoll = hasRight(S.me, 'polls');
@@ -625,12 +629,28 @@ function viewPending() {
 // ------------------------------------------------------------------
 // Ereignisse
 // ------------------------------------------------------------------
+// Chat-Kanal: lange drücken öffnet die Auswahl
+let pressT = 0, pressed = false;
+const openChanMenu = () => { const m = $('#chanMenu'); if (m) { m.hidden = false; buzz(12); } };
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('[data-chanpress]') || e.target.closest('[data-chanmenu]')) return;
+  pressed = false; clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; openChanMenu(); }, 450);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressT)));
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-chanpress]')) e.preventDefault(); });
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-chanmenu]')) { e.preventDefault(); const m = $('#chanMenu'); if (m) m.hidden ? openChanMenu() : (m.hidden = true); return; }
+  if (e.target.closest('[data-chanpress]')) {
+    e.preventDefault(); if (pressed) { pressed = false; return; }
+    if (S.chatTo !== 'alle') { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = 'alle'; buzz(6); return render(); }
+    return toast('Lange drücken für nur Herren 30 oder Herren 40');
+  }
+  if (!e.target.closest('#chanMenu')) { const m = $('#chanMenu'); if (m && !m.hidden) m.hidden = true; }
   const b = e.target.closest('button, [data-hint], [data-loginmode], [data-closesheet]'); if (!b) return;
   const d = b.dataset;
   if (d.tab || d.team || d.liga || d.teamview) buzz(6);
   try {
-    if (d.team) { S.team = d.team; S.chatTo = d.team; store.set('tci-team', S.team); S.draft = null; return render(); }
+    if (d.team) { S.team = d.team; store.set('tci-team', S.team); S.draft = null; return render(); }
     if (d.go === 'team') S.teamView = 'lineup';
     if (d.tab || d.go) { if (d.scope) S.chatTo = d.scope; S.tab = d.tab || d.go; store.set('tci-tab', S.tab); history.replaceState(null, '', '#' + S.tab); window.scrollTo(0, 0); return render(); }
     if (d.liga) { S.ligaView = d.liga; return render(); }

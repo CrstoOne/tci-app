@@ -147,6 +147,7 @@ function liveApi() {
     demo: false,
     async session() {
       const { data } = await sb.auth.getSession();
+      if (AUTH_HASH) history.replaceState(null, '', location.pathname + location.search); // Zugangsdaten nicht in der Adresse lassen
       if (!data.session) return null;
       meId = data.session.user.id;
       const p = ok(await sb.from('profiles').select('*').eq('id', meId).maybeSingle());
@@ -168,11 +169,12 @@ function liveApi() {
       ok(r);
     },
     async register(email, password, name) {
-      const r = await sb.auth.signUp({ email, password, options: { data: { name } } });
+      const r = await sb.auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: appUrl() } });
       if (r.error && /registered|exists/i.test(r.error.message)) throw userErr('Diese E-Mail ist schon registriert. Bitte „Anmelden“ nutzen.');
       ok(r);
-      if (!r.data.session) throw userErr('Registrierung braucht noch eine Bestätigung per Mail. Bitte beim Admin melden.');
+      return { confirm: !r.data.session }; // true: Bestätigungs-Mail ist unterwegs
     },
+    async resendSignup(email) { ok(await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: appUrl() } })); },
     async changePassword(password) {
       ok(await sb.auth.updateUser({ password }));
       await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
@@ -240,10 +242,21 @@ function liveApi() {
 // ------------------------------------------------------------------
 // Zustand & Hilfsfunktionen
 // ------------------------------------------------------------------
+// Rückkehr aus einer Bestätigungs-Mail: Supabase hängt die Anmeldung an die Adresse (#access_token=…&type=signup)
+const AUTH_HASH = /access_token=|error_description=/.test(location.hash) ? location.hash : '';
+const AUTH_TYPE = (AUTH_HASH.match(/type=(\w+)/) || [])[1] || '';
+const AUTH_ERR = decodeURIComponent(((AUTH_HASH.match(/error_description=([^&]+)/) || [])[1] || '').replace(/\+/g, ' '));
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null; // Android/Chrome: Installations-Dialog für später aufheben
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; document.querySelectorAll('[data-installnow]').forEach((b) => { b.hidden = false; }); });
+window.addEventListener('appinstalled', () => { installEvt = null; store.set('tci-hint', 1); });
+const appUrl = () => location.origin + location.pathname;
+
 const S = {
   api: null, me: null, data: null,
   team: store.get('tci-team', 'h30'),
-  tab: (location.hash || '').slice(1) || store.get('tci-tab', 'home'),
+  tab: (!AUTH_HASH && (location.hash || '').slice(1)) || store.get('tci-tab', 'home'),
   ligaView: 'table', teamView: 'squad', chatTo: null, gamesFilter: 'tci', squadFilter: 'squad',
   lineupMatch: null, draft: null, chatDraft: '', toast: '', ann: false, votedNow: new Set(), viewCache: {},
 };
@@ -548,7 +561,7 @@ function installHint() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   return `<section class="card install"><button class="x" data-hint aria-label="Schließen">×</button><b>Als App aufs Handy:</b> ${ios
     ? 'In Safari auf <b>Teilen</b> tippen und <b>„Zum Home-Bildschirm“</b> wählen. Nur so kommen Push-Nachrichten an.'
-    : 'Im Browser-Menü <b>„App installieren“</b> wählen.'}</section>`;
+    : 'Im Browser-Menü <b>„App installieren“</b> wählen.'} <button class="link" data-howto>So geht's ›</button></section>`;
 }
 
 function noGroup() {
@@ -1117,7 +1130,7 @@ function viewLogin(mode) {
     <div class="filter scope lmode"><button type="button" class="chip ${reg ? 'on' : ''}" data-loginmode="register">Neu registrieren</button><button type="button" class="chip ${reg ? '' : 'on'}" data-loginmode="login">Anmelden</button></div>
     <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
       ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
-      <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
+      <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off" value="${esc(store.get('tci-email', ''))}"></label>
       <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       ${reg && 'Notification' in window ? '<label class="check pushok"><input type="checkbox" id="lpush" checked> Benachrichtigungen erlauben (neue Nachrichten, Umfragen, Aufstellung)</label>' : ''}
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
@@ -1127,6 +1140,39 @@ function viewLogin(mode) {
 function viewForcePw() {
   return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
     <form id="forcePwForm"><label>Neues Passwort<input id="fp" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn fill">Speichern</button></form>`);
+}
+function viewCheckMail(email) {
+  return `<section class="card login"><img src="icons/logo.png" alt="TC Iffezheim">
+    <h3 class="center">Fast geschafft – schau in dein Postfach 📬</h3>
+    <p>Wir haben dir eine E-Mail an <b>${esc(email)}</b> geschickt. Tippe dort auf <b>„E-Mail bestätigen“</b>, dann landest du direkt angemeldet in der App.</p>
+    ${STANDALONE && IOS ? '<div class="note">Der Link öffnet sich in Safari. Komm danach hierher zurück und melde dich einmal mit E-Mail und Passwort an.</div>' : ''}
+    <p class="muted small">Keine Mail da? Schau bitte auch im Spam-Ordner nach. Absender ist „TCI Mannschafts-App“.</p>
+    <button class="btn" data-resend="${esc(email)}">Mail nochmal senden</button>
+    <button class="btn" data-loginmode="login">Schon bestätigt? Anmelden</button></section>`;
+}
+// Kurzanleitung: App auf den Home-Bildschirm legen (iPhone / Android)
+function installGuide(os) {
+  const ios = os === 'ios';
+  const tabs = `<div class="filter scope"><button class="chip ${ios ? 'on' : ''}" data-guide="ios">iPhone</button><button class="chip ${ios ? '' : 'on'}" data-guide="android">Android</button></div>`;
+  const steps = ios ? `<ol class="steps">
+      <li>Diese Seite in <b>Safari</b> öffnen.</li>
+      <li>Unten auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben ⬆️).</li>
+      <li>Nach unten wischen und <b>„Zum Home-Bildschirm“</b> wählen, dann <b>„Hinzufügen“</b>.</li>
+      <li>Die App ab jetzt über das neue <b>TCI-Symbol</b> öffnen und dort einmal mit E-Mail und Passwort anmelden.</li></ol>
+      <p class="muted small">Nur so bekommst du auf dem iPhone Push-Nachrichten (ab iOS 16.4).</p>`
+    : `<button class="btn fill" data-installnow ${installEvt ? '' : 'hidden'}>Jetzt installieren</button><ol class="steps">
+      <li>Diese Seite in <b>Chrome</b> öffnen.</li>
+      <li>Oben rechts auf das <b>Menü ⋮</b> tippen.</li>
+      <li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen.</li>
+      <li>Die App ab jetzt über das neue <b>TCI-Symbol</b> öffnen.</li></ol>`;
+  return `<div id="guide">${tabs}${steps}</div>`;
+}
+function welcomeSheet() {
+  const first = esc((S.me?.name || '').split(' ')[0]);
+  const ok = AUTH_TYPE === 'recovery' ? '' : `<p>✅ Deine E-Mail ist bestätigt und du bist angemeldet.${S.me && !S.me.approved ? ' Der Admin schaltet dich gleich frei.' : ''}</p>`;
+  showSheet(`<h3 class="sheet-title">Herzlich willkommen${first ? ', ' + first : ''}! 🎾</h3>${ok}
+    ${STANDALONE ? '' : `<p><b>Tipp: Leg dir die App auf den Home-Bildschirm.</b> Dann startet sie wie eine richtige App, ganz ohne App Store.</p>${installGuide(IOS ? 'ios' : 'android')}`}
+    <button class="btn" data-closesheet>Los geht's</button>`);
 }
 function viewPending() {
   return card('Fast geschafft', `<p>Hallo ${esc(S.me.name || '')}, dein Zugang muss noch vom Admin freigeschaltet werden. Sobald das passiert ist, siehst du hier alles.</p>
@@ -1179,6 +1225,10 @@ document.addEventListener('click', async (e) => {
     if (d.squad) { S.squadFilter = d.squad; return render(); }
     if (d.lmatch) { S.lineupMatch = d.lmatch; S.draft = null; return render(); }
     if ('hint' in d) { store.set('tci-hint', 1); b.closest('.install').remove(); return; }
+    if (d.guide) { $('#guide').outerHTML = installGuide(d.guide); return; }
+    if ('howto' in d) { showSheet(`<h3 class="sheet-title">App auf den Home-Bildschirm</h3>${installGuide(IOS ? 'ios' : 'android')}<button class="btn" data-closesheet>Fertig</button>`); return; }
+    if ('installnow' in d) { if (installEvt) { installEvt.prompt(); const c = await installEvt.userChoice; installEvt = null; if (c.outcome === 'accepted') { closeSheet(); toast('App wird installiert'); } } return; }
+    if (d.resend) { b.disabled = true; await S.api.resendSignup(d.resend); toast('Mail ist nochmal unterwegs'); return; }
     if (d.vote) {
       buzz(d.answer === 'Ja' ? [10, 40, 18] : 10);
       if (d.answer === 'Ja') confetti(b);
@@ -1319,7 +1369,11 @@ document.addEventListener('submit', async (e) => {
     if (f.id === 'registerForm') {
       // Zuerst fragen (iPhone erlaubt die Abfrage nur direkt nach dem Tippen), angemeldet wird das Handy nach der Freischaltung automatisch
       if ($('#lpush')?.checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch {} }
-      await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); return;
+      const em = $('#le').value.trim();
+      const r = await S.api.register(em, $('#lp').value, $('#ln').value.trim());
+      store.set('tci-email', em);
+      if (r?.confirm) { $('#view').innerHTML = viewCheckMail(em); window.scrollTo(0, 0); return; }
+      location.reload(); return;
     }
     if (f.id === 'forcePwForm') { await S.api.changePassword($('#fp').value); toast('Passwort gespeichert'); location.reload(); return; }
     if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; $('#np').blur(); toast('Passwort geändert'); }
@@ -1368,7 +1422,12 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
     window.addEventListener('online', () => location.reload(), { once: true });
     return;
   }
-  if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
+  if (!S.me) {
+    document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(AUTH_HASH ? 'login' : undefined);
+    if (AUTH_ERR) toast(/expired|invalid/i.test(AUTH_ERR) ? 'Der Link ist abgelaufen. Bitte melde dich mit E-Mail und Passwort an.' : AUTH_ERR);
+    return;
+  }
+  if (AUTH_HASH && AUTH_TYPE !== 'recovery') setTimeout(welcomeSheet, 400);
   store.set('tci-known', true);
   if (!S.me.approved) {
     document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); renderDemoBar();

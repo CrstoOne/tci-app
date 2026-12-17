@@ -91,6 +91,10 @@ function demoApi() {
       return db.messages.filter((m) => m.team === team)
         .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht' }));
     },
+    async announcements(teams) {
+      return db.messages.filter((m) => m.announcement && teams.includes(m.team)).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 2)
+        .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht' }));
+    },
     async send(team, body, announcement) {
       db.messages.push({ id: Date.now(), team, profile_id: me, body, announcement, created_at: new Date().toISOString() }); save(); fire();
     },
@@ -204,6 +208,12 @@ function liveApi() {
       await ensureNames(rows.map((m) => m.profile_id));
       return rows.reverse().map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht' }));
     },
+    // Startseite braucht nur die 2 neuesten Ankündigungen, nicht 200 Nachrichten
+    async announcements(teams) {
+      const rows = ok(await sb.from('messages').select('*').in('team', teams).eq('announcement', true).order('created_at', { ascending: false }).limit(2));
+      await ensureNames(rows.map((m) => m.profile_id));
+      return rows.map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht' }));
+    },
     async send(team, body, announcement) { ok(await sb.from('messages').insert({ team, body, announcement, profile_id: meId })); },
     async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
     async lineups(team) { return ok(await sb.from('lineups').select('*').eq('team', team)); },
@@ -230,7 +240,7 @@ const S = {
   team: store.get('tci-team', 'h30'),
   tab: (location.hash || '').slice(1) || store.get('tci-tab', 'home'),
   ligaView: 'table', teamView: 'squad', chatTo: null, gamesFilter: 'tci', squadFilter: 'squad',
-  lineupMatch: null, draft: null, chatDraft: '', toast: '', ann: false, votedNow: new Set(),
+  lineupMatch: null, draft: null, chatDraft: '', toast: '', ann: false, votedNow: new Set(), viewCache: {},
 };
 const TABS = ['home', 'liga', 'chat', 'team', 'admin', 'me'];
 const validTab = (t) => (TABS.includes(t) && (t !== 'admin' || S.me?.role === 'admin') ? t : 'home');
@@ -297,14 +307,21 @@ function upcomingMatches() {
 // ------------------------------------------------------------------
 // Darstellung
 // ------------------------------------------------------------------
-let renderSeq = 0;
+let renderSeq = 0, shownHtml = '';
+const viewKey = (tab) => JSON.stringify([tab, S.team, S.ligaView, S.gamesFilter, S.teamView, S.squadFilter, S.lineupMatch, S.me?.id]);
+// Start und Team im Hintergrund vorbereiten, damit der erste Wechsel dorthin sofort da ist
+function prefetchViews() {
+  if (S.tab !== 'home') viewHome().then((h) => { S.viewCache[viewKey('home')] = h; }).catch(() => {});
+  if (S.tab !== 'team' && S.teamView === 'squad') viewTeam().then((h) => { S.viewCache[viewKey('team')] = h; }).catch(() => {});
+}
 async function render() {
   const seq = ++renderSeq;
   S.tab = validTab(S.tab);
   const teams = myTeams();
   if (!teams.includes(S.team) && teams.length) S.team = teams[0];
   const changed = S.lastTab !== S.tab || S.lastTeam !== S.team;
-  $('#teamSwitch').innerHTML = teams.map((id) => `<button data-team="${id}" class="${id === S.team ? 'on' : ''}">${TEAMS[id]}</button>`).join('');
+  const tsHtml = teams.map((id) => `<button data-team="${id}" class="${id === S.team ? 'on' : ''}">${TEAMS[id]}</button>`).join('');
+  if ($('#teamSwitch').innerHTML !== tsHtml) $('#teamSwitch').innerHTML = tsHtml;
   // Die Mannschafts-Auswahl gibt es nur dort, wo sie etwas ändert (nicht im Chat, Profil, Rechte)
   $('#teamSwitch').hidden = teams.length < 2 || ['chat', 'me', 'admin'].includes(S.tab);
   $('#teamSwitch').style.setProperty('--i', Math.max(0, teams.indexOf(S.team)));
@@ -314,19 +331,29 @@ async function render() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === S.tab); b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'); });
   renderDemoBar();
   const v = $('#view');
-  // Dauert das Laden spürbar, sofort einen Platzhalter zeigen statt die alte Seite stehen zu lassen
-  const skT = changed ? setTimeout(() => { if (seq === renderSeq) v.innerHTML = '<div class="sk"><i></i><i></i></div><div class="sk"><i></i><i></i><i></i></div>'; }, 180) : 0;
+  const key = viewKey(S.tab);
+  const paint = (html, animate) => {
+    if (html === shownHtml && !animate) return; // nichts geändert -> DOM nicht anfassen (kein Flackern, keine verschluckten Tipper)
+    const open = [...v.querySelectorAll('details[open][data-pid]')].map((d) => d.dataset.pid); // "Wer kommt?" bleibt offen
+    v.innerHTML = html; shownHtml = html;
+    open.forEach((id) => v.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
+    v.classList.toggle('enter', !!animate);
+    if (animate) { void v.offsetWidth; countUp(v); }
+  };
+  if (changed) {
+    // Sofort umschalten: Layout, und den zuletzt gesehenen Stand des Bereichs (oder einen Platzhalter).
+    // Frische Daten werden danach still nachgeladen.
+    document.body.classList.toggle('chatmode', S.tab === 'chat');
+    S.lastTab = S.tab; S.lastTeam = S.team;
+    var cached = S.tab !== 'chat' && S.viewCache[key];
+    if (cached) paint(cached, true);
+    else if (['home', 'team', 'admin'].includes(S.tab)) { v.innerHTML = '<div class="sk"><i></i><i></i></div><div class="sk big"></div><div class="sk"><i></i><i></i><i></i></div>'; shownHtml = ''; }
+  }
   const views = { home: viewHome, liga: viewLiga, chat: viewChat, team: viewTeam, admin: viewAdmin, me: viewMe };
-  let html;
-  try { html = await views[S.tab](); } finally { clearTimeout(skT); }
+  const html = await views[S.tab]();
   if (seq !== renderSeq) return; // inzwischen wurde neu gezeichnet -> dieses Ergebnis ist veraltet
-  // Aufgeklappte "Wer kommt?"-Listen bleiben offen
-  const open = [...v.querySelectorAll('details[open][data-pid]')].map((d) => d.dataset.pid);
-  v.innerHTML = html;
-  open.forEach((id) => v.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
-  v.classList.toggle('enter', changed);
-  if (changed) { void v.offsetWidth; countUp(v); }
-  S.lastTab = S.tab; S.lastTeam = S.team;
+  if (S.tab !== 'chat') S.viewCache[key] = html;
+  paint(html, changed && !cached); // war schon der Zwischenstand zu sehen, nur noch still austauschen
   document.body.classList.toggle('chatmode', S.tab === 'chat');
   if (S.tab === 'chat') {
     markSeen(); noPageDrag($('#chatForm')); fitChat(true);
@@ -448,7 +475,7 @@ async function viewHome() {
   let html = `<div class="greet"><div class="muted small">${fmt(new Date(), false)}</div><h2 class="hello">${greeting()}, ${esc((S.me.name || '').split(' ')[0])}</h2></div>` + installHint() + pushHint();
   // Offene Umfrage (noch nicht abgestimmt) ganz oben, hervorgehoben, direkt abstimmbar
   // Alles gleichzeitig laden statt nacheinander -> Startseite erscheint schneller
-  const [pT, pA, lineups, mT, mA] = await Promise.all([S.api.polls(S.team), S.api.polls('alle'), S.api.lineups(S.team), S.api.messages(S.team), S.api.messages('alle')]);
+  const [pT, pA, lineups, anns] = await Promise.all([S.api.polls(S.team), S.api.polls('alle'), S.api.lineups(S.team), S.api.announcements([S.team, 'alle'])]);
   // Gerade eben beantwortete Umfragen bleiben stehen (mit gewählter Antwort), statt sofort zu verschwinden
   const open = [...pT, ...pA].filter((p) => (!p.event_at || new Date(p.event_at) > new Date()) && (S.votedNow.has(p.id) || !(p.votes || []).some((v) => v.profile_id === S.me.id)))
     .sort((a, b) => new Date(a.event_at || a.created_at) - new Date(b.event_at || b.created_at));
@@ -481,7 +508,7 @@ async function viewHome() {
       <div class="form">${form.map((c) => `<i class="f-${c || 'd'}" title="${c === 'win' ? 'Sieg' : c === 'loss' ? 'Niederlage' : 'Unentschieden'}">${c === 'win' ? 'S' : c === 'loss' ? 'N' : 'U'}</i>`).join('')}<span class="muted small">Form</span></div></div></div>
       <div class="stats"><div><b data-count>${esc(me.points)}</b><span>Punkte</span></div><div><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Siege · Unent. · Niederl.</span></div><div><b data-count>${esc(me.matches)}</b><span>Matches</span></div></div></section>`;
   }
-  const msgs = [...mT, ...mA].filter((m) => m.announcement).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).slice(-2).reverse();
+  const msgs = anns;
   if (msgs.length) html += card('Ankündigungen', msgs.map((m) => `<div class="notice">${avatar(m.name)}<div><div class="muted small">${esc(m.name)} · ${fmtShort(m.created_at)}</div><p>${esc(m.body)}</p></div></div>`).join(''));
   return html;
 }
@@ -1045,8 +1072,8 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
     }, 250);
   });
   await render();
-  // Chat im Hintergrund vorladen, damit er beim ersten Öffnen sofort da ist
-  if (S.tab !== 'chat') setTimeout(() => { if (S.tab !== 'chat') chatListHtml().catch(() => {}); }, 1500);
+  // Chat, Start und Team im Hintergrund vorladen, damit sie beim ersten Öffnen sofort da sind
+  setTimeout(() => { if (S.tab !== 'chat') chatListHtml().catch(() => {}); prefetchViews(); }, 1200);
   // Benachrichtigungen schon erlaubt (z. B. bei der Registrierung)? Dann dieses Handy still anmelden.
   if (!S.api.demo && 'Notification' in window && Notification.permission === 'granted') S.api.enablePush().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

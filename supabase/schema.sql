@@ -322,3 +322,15 @@ end $$;
 revoke all on function public.sync_reports() from public, anon, authenticated;
 -- 3x täglich kurz nach dem Tabellen-Abruf (8/12/18 Uhr)
 select cron.schedule('sync-reports', '20 7,11,17 * * *', $$select public.sync_reports()$$);
+
+-- ---------- Neue Anmeldung -> Push an alle Admins (17.12.2026) ----------
+create or replace function public.on_new_profile() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not new.approved then
+    perform notify('admins', 'Neue Anmeldung', coalesce(new.name, 'Jemand') || ' möchte in die App. Tippe hier zum Freischalten.', './#admin', new.id);
+  end if;
+  return new;
+end $$;
+revoke all on function public.on_new_profile() from public, anon, authenticated;
+drop trigger if exists profiles_new_push on public.profiles;
+create trigger profiles_new_push after insert on public.profiles for each row execute function public.on_new_profile();

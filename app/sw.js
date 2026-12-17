@@ -1,5 +1,5 @@
 // Service Worker: Offline-Betrieb und Push-Nachrichten.
-const CACHE = 'tci-v7';
+const CACHE = 'tci-v8';
 const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo.png', './icons/logo-weiss.png', './img-court.jpg', './img-court-duo.jpg'];
 
@@ -15,9 +15,12 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   const fresh = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' });
+  // Cache-Schlüssel ohne ?t=… (sonst legt jeder data.json-Abruf einen neuen Eintrag an und der Speicher wächst endlos)
+  const key = new URL(e.request.url); key.search = '';
   e.respondWith(fresh.then((res) => {
-    const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res;
-  }).catch(() => caches.match(e.request)));
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key.href, copy)); }
+    return res;
+  }).catch(() => caches.match(key.href).then((r) => r || caches.match(e.request, { ignoreSearch: true }))));
 });
 
 // Push-Nachricht anzeigen
@@ -32,7 +35,8 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) if ('focus' in c) { c.navigate(url); return c.focus(); }
+    // App schon offen: nur zum richtigen Bereich springen statt neu zu laden
+    for (const c of list) if ('focus' in c) { c.postMessage({ go: url }); return c.focus(); }
     return clients.openWindow(url);
   }));
 });

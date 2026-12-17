@@ -588,6 +588,36 @@
   html:has(body.chatmode) { overflow: hidden; overscroll-behavior: none; height: 100%; }
   body.chatmode { overflow: hidden; overscroll-behavior: none; height: 100%; }
   #chatlist { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  /* ===== UX-Feinschliff (Dez. 2026) ===== */
+  /* Animationen nur beim Öffnen einer Seite, nicht bei jeder Live-Aktualisierung */
+  .mrow { animation: none; } .mrow.new { animation: pop .35s var(--ease) both; }
+  .pbar i, .ring-fg { animation: none; } main.enter .pbar i { animation: grow 1s var(--ease) both .2s; } main.enter .ring-fg { animation: ring 1.4s var(--ease) both .2s; }
+  /* Datumstrenner wie bei WhatsApp */
+  .daysep { display: flex; justify-content: center; margin: 6px 0 2px; pointer-events: none; }
+  .daysep span { font: 600 11.5px var(--head); color: var(--text); padding: 4px 12px; border-radius: 99px; background: color-mix(in srgb, var(--card) 88%, transparent);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 2px 8px -4px rgba(0,30,55,.3); }
+  /* Folgenachrichten dichter zusammen, Uhrzeit unten rechts in der Blase */
+  #chatlist { gap: 8px; } .mrow.cont { margin-top: -5px; } .avgap { width: 28px; flex: none; }
+  .msg .body .tm { float: right; margin: 6px 0 -4px 10px; font-size: 10.5px; line-height: 1.6; color: var(--muted); white-space: nowrap; }
+  .msg.mine .body .tm, .msg.mine .body .tm .link { color: rgba(255,255,255,.72); }
+  .msg.mine.ann .body .tm, .msg.mine.ann .body .tm .link { color: var(--muted); }
+  .msg .tm .link.del { font-size: 10.5px; padding: 0 0 0 8px; text-decoration: underline; text-underline-offset: 2px; }
+  .chatempty { display: grid; gap: 4px; text-align: center; margin: auto; padding: 30px 10px; } .chatempty b { color: var(--ink); font-family: var(--head); }
+  /* Ausgewählter Empfänger im +-Menü mit Haken */
+  .chanmenu button.on::after { content: "✓"; float: right; font-weight: 700; }
+  .wastat span.ann { background: rgba(240,160,48,.18); color: #b86a00; }
+  .hp-badge.done { color: var(--win); } .hp-badge.done i { background: var(--win); animation: none; }
+  .note.ok { background: color-mix(in srgb, var(--win) 14%, transparent); color: var(--win); font-weight: 600; }
+  .avatar.on { box-shadow: 0 0 0 2px var(--ball-2), inset 0 1px 0 rgba(255,255,255,.35); }
+  button:disabled { opacity: .55; pointer-events: none; }
+  .sheet .btn + .btn { margin-top: 10px; }
+  .sheet { touch-action: pan-y; overscroll-behavior: contain; }
+  /* Hinweis-Blase: volle Breite nutzen (left:50% halbierte sonst die Breite -> 4-zeilige Hinweise) */
+  #toast { width: max-content; max-width: min(88vw, 420px); }
+  /* Im Chat oben einblenden, damit Eingabe und neueste Nachrichten frei bleiben */
+  body.chatmode #toast { bottom: auto; top: calc(var(--safe-t) + 78px); transform: translate(-50%, -12px) scale(.95); }
+  body.chatmode #toast.on { transform: translate(-50%, 0) scale(1); }
+  body.nologin #toast { bottom: calc(24px + var(--safe-b)); }
 </style>
 </head>
 <body>

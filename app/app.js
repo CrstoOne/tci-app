@@ -302,7 +302,7 @@ function fitChat() {
   if (!l || !card || !dock || S.tab !== 'chat') return;
   window.scrollTo(0, 0);
   const typing = document.body.classList.contains('typing');
-  const limit = typing ? (window.visualViewport?.height || innerHeight) : dock.getBoundingClientRect().top - 8;
+  const limit = typing ? (window.visualViewport?.height || innerHeight) : dock.offsetTop - 8; // offsetTop ignoriert die Ein-/Ausblend-Animation
   const free = limit - card.getBoundingClientRect().bottom;
   l.style.maxHeight = 'none';
   l.style.height = Math.max(160, l.getBoundingClientRect().height + free) + 'px';
@@ -313,7 +313,7 @@ window.visualViewport?.addEventListener('resize', () => { if (S.tab === 'chat') 
 // Beim Schreiben: untere Leiste ausblenden, Schreibfeld sitzt direkt über der Tastatur.
 let typingT = 0;
 document.addEventListener('focusin', (e) => { if (e.target.id === 'chatInput') { clearTimeout(typingT); document.body.classList.add('typing'); fitChat(); setTimeout(fitChat, 350); } });
-document.addEventListener('focusout', (e) => { if (e.target.id === 'chatInput') typingT = setTimeout(() => { if (document.activeElement?.id === 'chatInput') return; document.body.classList.remove('typing'); fitChat(); }, 200); });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'chatInput') typingT = setTimeout(() => { if (document.activeElement?.id === 'chatInput') return; document.body.classList.remove('typing'); fitChat(); setTimeout(fitChat, 400); setTimeout(fitChat, 800); }, 200); });
 
 function renderDemoBar() {
   const bar = $('#demobar');

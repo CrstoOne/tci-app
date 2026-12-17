@@ -599,16 +599,20 @@ function viewMe() {
     (S.api.demo ? card('Demo', '<button class="btn" data-resetdemo>Demo-Daten zurücksetzen</button>') : card('', '<button class="btn" data-logout>Abmelden</button>'));
 }
 
-function viewLogin(mode = 'login') {
+function viewLogin(mode) {
+  // Wer auf diesem Gerät noch nie angemeldet war, sieht zuerst "Registrieren"
+  if (!mode) mode = store.get('tci-known', false) ? 'login' : 'register';
   const reg = mode === 'register';
-  return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim"><h2>${reg ? 'Registrieren' : 'Anmelden'}</h2>
+  return `<section class="card login"><div class="lhero"></div><img src="icons/logo.png" alt="TC Iffezheim">
+    <p class="lwelcome">${reg ? 'Willkommen! Lege dir einmalig einen Zugang an. Danach meldest du dich nur noch mit E-Mail und Passwort an.' : 'Schön, dass du da bist.'}</p>
+    <div class="filter scope lmode"><button type="button" class="chip ${reg ? 'on' : ''}" data-loginmode="register">Neu registrieren</button><button type="button" class="chip ${reg ? '' : 'on'}" data-loginmode="login">Anmelden</button></div>
     <form id="${reg ? 'registerForm' : 'pwLoginForm'}">
       ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
       <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
       <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
-    <p class="muted small">${reg ? 'Schon registriert? <a href="#" data-loginmode="login">Anmelden</a><br>Neue Nutzer schaltet der Admin frei.'
-      : 'Neu hier? <a href="#" data-loginmode="register">Registrieren</a><br>Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
+    <p class="muted small">${reg ? 'Nach dem Registrieren schaltet dich der Admin frei. Danach siehst du alles.'
+      : 'Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
 }
 function viewForcePw() {
   return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
@@ -662,7 +666,7 @@ document.addEventListener('click', async (e) => {
     if (d.chatto) { S.chatDraft = $('#chatInput')?.value || ''; S.chatTo = d.chatto; buzz(6); await render(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
     if ('closesheet' in d) return closeSheet();
-    if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); $('#le')?.focus(); return; }
+    if (d.loginmode) { e.preventDefault(); $('#view').innerHTML = viewLogin(d.loginmode); ($('#ln') || $('#le'))?.focus(); return; }
     if (d.resetpw) {
       if (!confirm('Neues vorläufiges Passwort für ' + d.resetname + ' erzeugen?')) return;
       const pw = await S.api.resetPassword(d.resetpw);
@@ -760,6 +764,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   S.data = await loadJSON('data.json', 'seed-data');
   S.me = await S.api.session();
   if (!S.me) { document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(); return; }
+  store.set('tci-known', true);
   if (!S.me.approved) { document.body.classList.add('nologin'); $('#view').innerHTML = viewPending(); return; }
   if (S.me.must_change_pw) { document.body.classList.add('nologin'); $('#view').innerHTML = viewForcePw(); $('#fp')?.focus(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });

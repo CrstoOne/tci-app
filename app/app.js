@@ -621,6 +621,7 @@ function viewLogin(mode) {
       ${reg ? '<label>Name<input id="ln" required maxlength="60" autocomplete="name" placeholder="Vorname Nachname"></label>' : ''}
       <label>E-Mail<input id="le" type="email" required autocomplete="email" autocapitalize="off"></label>
       <label>Passwort<input id="lp" type="password" required ${reg ? 'minlength="8" placeholder="mindestens 8 Zeichen"' : ''} autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+      ${reg && 'Notification' in window ? '<label class="check pushok"><input type="checkbox" id="lpush" checked> Benachrichtigungen erlauben (neue Nachrichten, Umfragen, Aufstellung)</label>' : ''}
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
     <p class="muted small">${reg ? 'Nach dem Registrieren schaltet dich der Admin frei. Danach siehst du alles.'
       : 'Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
@@ -751,7 +752,10 @@ document.addEventListener('submit', async (e) => {
       closeSheet(); toast('Umfrage gesendet'); return render();
     }
     if (f.id === 'pwLoginForm') { await S.api.login($('#le').value.trim(), $('#lp').value); location.reload(); }
-    if (f.id === 'registerForm') { await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }
+    if (f.id === 'registerForm') {
+      // Zuerst fragen (iPhone erlaubt die Abfrage nur direkt nach dem Tippen), angemeldet wird das Handy nach der Freischaltung automatisch
+      if ($('#lpush')?.checked && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch {} }
+      await S.api.register($('#le').value.trim(), $('#lp').value, $('#ln').value.trim()); location.reload(); }
     if (f.id === 'forcePwForm') { await S.api.changePassword($('#fp').value); toast('Passwort gespeichert'); location.reload(); }
     if (f.id === 'pwForm') { await S.api.changePassword($('#np').value); $('#np').value = ''; toast('Passwort geändert'); }
   } catch (err) { toast('Fehler: ' + err.message); }
@@ -796,6 +800,8 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   if (S.me.must_change_pw) { document.body.classList.add('nologin'); $('#view').innerHTML = viewForcePw(); $('#fp')?.focus(); return; }
   S.api.onChange(() => { if (['home', 'chat'].includes(S.tab) && !document.activeElement?.matches('input, textarea, select')) render(); });
   await render();
+  // Benachrichtigungen schon erlaubt (z. B. bei der Registrierung)? Dann dieses Handy still anmelden.
+  if (!S.api.demo && 'Notification' in window && Notification.permission === 'granted') S.api.enablePush().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       // Beim Zurückkehren in die App nach Updates schauen

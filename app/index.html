@@ -731,6 +731,46 @@
   /* Menüleiste steht in jedem Bereich an derselben Stelle ganz unten.
      Die Mannschafts-Auswahl sitzt darüber (nur auf Start, Liga, Team), damit nichts springt. */
   #dock .seg { order: 0; }
+
+  /* ---------- Emoji-Reaktionen ---------- */
+  #chatlist .msg[data-mid] { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y; }
+  .mrow.hasrx { margin-bottom: 14px; }
+  .msg .rx { position: absolute; bottom: -15px; left: 10px; display: inline-flex; align-items: center; gap: 1px; height: 24px; padding: 0 7px 0 5px; border: 0; border-radius: 99px; cursor: pointer;
+    background: var(--card); box-shadow: 0 0 0 2px var(--bg), 0 3px 8px -2px rgba(0,27,46,.25); font-size: 14px; line-height: 1; z-index: 1; }
+  .msg.mine .rx { left: auto; right: 10px; }
+  .msg .rx i { font-style: normal; } .msg .rx i + i { margin-left: -2px; }
+  .msg .rx span { font: 600 11.5px var(--head); color: var(--text); margin-left: 4px; }
+  .msg .rx.me { background: color-mix(in srgb, var(--blue) 12%, var(--card)); }
+  .msg .rx.bump { animation: rxbump .45s var(--spring); }
+  @keyframes rxbump { 0% { transform: scale(.4); } 60% { transform: scale(1.18); } 100% { transform: none; } }
+  .rxmenu { position: fixed; inset: 0; z-index: 90; }
+  .rxback { position: absolute; inset: 0; background: rgba(0,20,35,.32); -webkit-backdrop-filter: blur(6px) saturate(1.1); backdrop-filter: blur(6px) saturate(1.1); animation: rxfade .18s ease both; }
+  .rxclone { position: fixed !important; margin: 0; max-width: none !important; box-sizing: border-box; animation: rxlift .22s var(--spring) both; box-shadow: 0 18px 40px -12px rgba(0,20,35,.45) !important; }
+  .rxclone:not(.mine) { background: var(--card) !important; }
+  .rxbar { position: fixed; display: flex; gap: 2px; padding: 6px; border-radius: 99px; background: var(--card); box-shadow: 0 16px 40px -10px rgba(0,20,35,.45), 0 0 0 1px var(--line);
+    animation: rxpop .26s var(--spring) both; }
+  .rxbar button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: transparent; font-size: 27px; line-height: 1; cursor: pointer; padding: 0;
+    display: grid; place-items: center; animation: rxin .3s var(--spring) both; animation-delay: calc(var(--i) * 22ms + 40ms); transition: transform .15s var(--spring), background .15s; }
+  .rxbar button:active { transform: scale(1.3) translateY(-4px); }
+  .rxbar button.on { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+  .rxacts { position: fixed; min-width: 190px; border-radius: 16px; overflow: hidden; background: var(--card); box-shadow: 0 16px 40px -10px rgba(0,20,35,.45), 0 0 0 1px var(--line); animation: rxpop .22s var(--ease) both; }
+  .rxacts button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 16px; border: 0; background: none; font: 500 15px var(--body); color: var(--ink); cursor: pointer; text-align: left; }
+  .rxacts button + button { border-top: 1px solid var(--line); }
+  .rxacts button svg { width: 19px; height: 19px; flex: none; color: var(--muted); }
+  .rxacts button.danger, .rxacts button.danger svg { color: #d1495b; }
+  .rxacts button:active { background: var(--bg); }
+  .rxmenu.out { animation: rxfade .16s ease reverse both; }
+  @keyframes rxfade { from { opacity: 0; } }
+  @keyframes rxpop { from { opacity: 0; transform: scale(.6); } }
+  @keyframes rxin { from { opacity: 0; transform: translateY(8px) scale(.4); } }
+  @keyframes rxlift { from { transform: scale(.97); } to { transform: scale(1.02); } }
+  .rxsum { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+  .rxsum span { padding: 5px 11px; border-radius: 99px; background: var(--bg); font-size: 16px; } .rxsum b { font: 600 13px var(--head); color: var(--text); margin-left: 2px; }
+  .rxwho { margin-bottom: 14px; }
+  .rxp { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .rxp .n { flex: 1; color: var(--ink); font-weight: 500; } .rxp .e { font-size: 22px; } .rxp .link { font-size: 12.5px; }
+  :root[data-theme=dark] .rxback { background: rgba(0,0,0,.5); }
+  @media (prefers-reduced-motion: reduce) { .rxmenu *, .msg .rx.bump { animation: none !important; } }
 </style>
 </head>
 <body>

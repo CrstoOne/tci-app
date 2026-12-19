@@ -494,18 +494,31 @@ function applyTheme(t) {
 
 function card(title, body, extra = '') { return `<section class="card ${extra}">${title ? `<h2>${title}</h2>` : ''}${body}</section>`; }
 
+const POLL_RANK = { Ja: 0, Vielleicht: 1, Nein: 2 };
+const pollKey = (o) => o === 'Ja' ? 'yes' : o === 'Nein' ? 'no' : 'maybe';
+// Zusage-Ring: Anteile der Antworten als Ring, in der Mitte die Zahl der Zusagen
+function pollRing(p, counts, opts) {
+  const R = 36, C = 2 * Math.PI * R, total = p.votes.length, gap = 7;
+  const segs = opts.filter((o) => counts[o].length);
+  let off = 0;
+  const arcs = segs.map((o) => { const len = counts[o].length / total * C, d = segs.length > 1 ? Math.max(len - gap, .1) : C;
+    const a = `<circle class="pr-${pollKey(o)}" cx="43" cy="43" r="${R}" stroke="url(#pg-${pollKey(o)}-${p.id})" stroke-dasharray="${d.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += len; return a; }).join('');
+  const grad = (k) => `<linearGradient id="pg-${k}-${p.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="s1"/><stop offset="1" class="s2"/></linearGradient>`;
+  return `<div class="pring" aria-label="${(counts.Ja || []).length} von ${total} Antworten sind Zusagen"><svg viewBox="0 0 86 86" aria-hidden="true"><defs class="pgs">${['yes', 'maybe', 'no'].map(grad).join('')}</defs>
+    <circle class="pr-track" cx="43" cy="43" r="${R}"/>${arcs}</svg><div class="pr-k"><b>${(counts.Ja || []).length}</b><span>dabei</span></div></div>`;
+}
 function pollCard(p) {
   const counts = Object.fromEntries(p.options.map((o) => [o, p.votes.filter((v) => v.answer === o)]));
+  const opts = [...p.options].sort((a, b) => (POLL_RANK[a] ?? 9) - (POLL_RANK[b] ?? 9));
   const mine = p.votes.find((v) => v.profile_id === S.me.id)?.answer;
-  const canDel = hasRight(S.me, 'polls');
+  const canDel = hasRight(S.me, 'polls'), yes = counts.Ja || [];
   return `<div class="poll">
     <div class="pq">${esc(p.question)}</div>
-    ${p.event_at ? `<div class="muted small">${fmt(p.event_at)}${p.auto ? ' · automatisch jeden Donnerstag' : ''}</div>` : ''}
-    <div class="vote">${p.options.map((o) => `<button class="vbtn ${mine === o ? 'on' : ''} v-${o === 'Ja' ? 'yes' : o === 'Nein' ? 'no' : 'maybe'}" data-vote="${p.id}" data-answer="${esc(o)}"><span>${esc(o)}</span><b>${counts[o].length}</b></button>`).join('')}</div>
-    <div class="pbar" aria-hidden="true">${p.options.map((o) => `<i class="pb-${o === 'Ja' ? 'yes' : o === 'Nein' ? 'no' : 'maybe'}" style="--w:${p.votes.length ? (counts[o].length / p.votes.length * 100).toFixed(1) : 0}%"></i>`).join('')}</div>
-    <div class="avs">${(counts.Ja || []).slice(0, 7).map((v) => avatar(v.name, 'sm')).join('')}<span class="muted small">${(counts.Ja || []).length ? `${counts.Ja.length} dabei` : 'Noch keine Zusagen'}</span></div>
-    <details class="who" data-pid="${p.id}"><summary>Wer kommt?</summary>
-      ${p.options.map((o) => `<div><span class="muted">${esc(o)}:</span> ${counts[o].map((v) => esc(v.name)).join(', ') || '–'}</div>`).join('')}
+    ${p.event_at ? `<div class="muted small">${fmt(p.event_at)}${p.auto ? ' · jeden Donnerstag' : ''}</div>` : ''}
+    <div class="ptop">${pollRing(p, counts, opts)}
+      <div class="vote">${opts.map((o) => `<button class="vbtn ${mine === o ? 'on' : ''} v-${pollKey(o)}" data-vote="${p.id}" data-answer="${esc(o)}"><i></i><span>${esc(o)}</span><b>${counts[o].length}</b></button>`).join('')}</div></div>
+    <details class="who" data-pid="${p.id}"><summary><span class="avs">${yes.slice(0, 6).map((v) => avatar(v.name, 'sm')).join('')}${yes.length ? '' : '<span class="muted small">Noch keine Zusagen</span>'}</span><span class="wk">Wer kommt?</span></summary>
+      ${opts.map((o) => `<div><span class="muted">${esc(o)}:</span> ${counts[o].map((v) => esc(v.name)).join(', ') || '–'}</div>`).join('')}
       ${canDel ? `<button class="link danger" data-delpoll="${p.id}">Umfrage löschen</button>` : ''}
     </details></div>`;
 }

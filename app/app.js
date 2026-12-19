@@ -32,7 +32,7 @@ function demoApi() {
     lk: (8 + i * 0.6).toFixed(1).replace('.', ','), rank: i + 1, is_captain_nuliga: i === 2, in_squad: i < 8, profile_id: null,
   }));
   const seed = {
-    v: 5,
+    v: 6,
     profiles: [
       { id: 'u1', name: 'Christian', email: 'du@example.com', role: 'admin', teams: ['h30', 'h40'], approved: true, can_announce: true, can_polls: true, can_lineup: true, can_roster: true },
       { id: 'u2', name: 'Captain Herren 30', email: 'captain30@example.com', role: 'captain', teams: ['h30'], approved: true },
@@ -54,6 +54,7 @@ function demoApi() {
       { id: 3, team: 'h30', profile_id: 'u4', body: 'Bringe zwei Dosen mit.', announcement: false, created_at: ago(19) },
       { id: 4, team: 'h40', profile_id: 'u1', body: 'Willkommen Herren 40! Hier kommen alle Infos zur ersten Saison.', announcement: true, created_at: ago(30) },
     ],
+    reactions: [{ message_id: 3, profile_id: 'u3', emoji: '🙏' }, { message_id: 3, profile_id: 'u2', emoji: '👍' }, { message_id: 1, profile_id: 'u4', emoji: '🎾' }],
     lineups: [{ team: 'h30', match_date: '2027-05-09', opponent: 'TC Beispielstadt 1', home: true, players: [101, 100, 103, 102], note: 'Treffpunkt 8:45 Uhr an der Anlage.', published: true }],
   };
   let db = store.get('tci-demo', null);
@@ -89,7 +90,12 @@ function demoApi() {
     async deletePoll(id) { db.polls = db.polls.filter((p) => p.id !== id); save(); fire(); },
     async messages(team) {
       return db.messages.filter((m) => m.team === team)
-        .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht' }));
+        .map((m) => ({ ...m, name: prof(m.profile_id)?.name || 'Gelöscht', reactions: (db.reactions || []).filter((r) => r.message_id === m.id).map((r) => ({ ...r, name: prof(r.profile_id)?.name || '?' })) }));
+    },
+    async react(message_id, emoji) {
+      db.reactions = (db.reactions || []).filter((r) => !(r.message_id === message_id && r.profile_id === me));
+      if (emoji) db.reactions.push({ message_id, profile_id: me, emoji });
+      save(); fire();
     },
     async announcements(teams) {
       return db.messages.filter((m) => m.announcement && teams.includes(m.team)).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 2)
@@ -98,7 +104,7 @@ function demoApi() {
     async send(team, body, announcement) {
       db.messages.push({ id: Date.now(), team, profile_id: me, body, announcement, created_at: new Date().toISOString() }); save(); fire();
     },
-    async deleteMessage(id) { db.messages = db.messages.filter((m) => m.id !== id); save(); fire(); },
+    async deleteMessage(id) { db.messages = db.messages.filter((m) => m.id !== id); db.reactions = (db.reactions || []).filter((r) => r.message_id !== id); save(); fire(); },
     async lineups(team) { return db.lineups.filter((l) => l.team === team); },
     async report(id, m) { return demoReport(m); },
     async reports(team) {
@@ -210,9 +216,9 @@ function liveApi() {
     async createPoll(team, question, event_at) { ok(await sb.from('polls').insert({ team, question, event_at, created_by: meId })); },
     async deletePoll(id) { ok(await sb.from('polls').delete().eq('id', id)); },
     async messages(team) {
-      const rows = ok(await sb.from('messages').select('*').eq('team', team).order('created_at', { ascending: false }).limit(200));
-      await ensureNames(rows.map((m) => m.profile_id));
-      return rows.reverse().map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht' }));
+      const rows = ok(await sb.from('messages').select('*, message_reactions(profile_id, emoji)').eq('team', team).order('created_at', { ascending: false }).limit(200));
+      await ensureNames(rows.flatMap((m) => [m.profile_id, ...(m.message_reactions || []).map((r) => r.profile_id)]));
+      return rows.reverse().map((m) => ({ ...m, name: names[m.profile_id] || 'Gelöscht', reactions: (m.message_reactions || []).map((r) => ({ ...r, name: names[r.profile_id] || '?' })) }));
     },
     // Startseite braucht nur die 2 neuesten Ankündigungen, nicht 200 Nachrichten
     async announcements(teams) {
@@ -222,6 +228,11 @@ function liveApi() {
     },
     async send(team, body, announcement) { ok(await sb.from('messages').insert({ team, body, announcement, profile_id: meId })); },
     async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
+    // Eine Reaktion pro Person: neues Emoji ersetzt das alte, leer = zurücknehmen
+    async react(message_id, emoji) {
+      if (emoji) ok(await sb.from('message_reactions').upsert({ message_id, profile_id: meId, emoji, created_at: new Date().toISOString() }));
+      else ok(await sb.from('message_reactions').delete().eq('message_id', message_id).eq('profile_id', meId));
+    },
     async lineups(team) { return ok(await sb.from('lineups').select('*').eq('team', team)); },
     async report(id) { return ok(await sb.from('match_reports').select('*').eq('meeting_id', id).maybeSingle())?.report || null; },
     async reports(team) { return ok(await sb.from('match_reports').select('meeting_id,report').eq('team', team)); },
@@ -1009,14 +1020,112 @@ async function chatListHtml() {
     prev = m;
     const canDel = mine || S.me.role === 'admin';
     const showAv = !mine && !m.announcement;
-    return sep + `<div class="mrow ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''} ${cont ? 'cont' : ''}${fresh(k)}">${showAv ? (cont ? '<span class="avgap"></span>' : avatar(m.name, 'sm')) : ''}<div class="msg ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''}">
+    msgIndex.set(m.id, { body: m.body, canDel, reactions: m.reactions || [] });
+    const rx = rxHtml(m.id, m.reactions);
+    return sep + `<div class="mrow ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''} ${cont ? 'cont' : ''}${rx ? ' hasrx' : ''}${fresh(k)}">${showAv ? (cont ? '<span class="avgap"></span>' : avatar(m.name, 'sm')) : ''}<div class="msg ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''}" data-mid="${m.id}">
       ${(() => { const mi = cont ? '' : `${ctag(m.team)}${m.announcement ? '<b>📢 Ankündigung</b> · ' : ''}${mine && !m.announcement ? '' : esc(m.name)}`; return mi ? `<div class="meta">${mi}</div>` : ''; })()}
-      <div class="body">${esc(m.body)}<span class="tm">${hm(m.created_at)}${canDel ? `<button class="link del" data-delmsg="${m.id}" aria-label="Nachricht löschen">löschen</button>` : ''}</span></div></div></div>`;
+      <div class="body">${esc(m.body)}<span class="tm">${hm(m.created_at)}${canDel ? `<button class="link del" data-delmsg="${m.id}" aria-label="Nachricht löschen">löschen</button>` : ''}</span></div>${rx}</div></div>`;
   }).join('');
   const html = out || `<div class="chatempty"><b>Noch keine Nachrichten</b><span class="muted small">Schreib die erste Nachricht an ${esc(sc === 'alle' ? 'alle' : TEAMS[sc])}.</span></div>`;
   (S.chatCache ||= {})[sc] = html.replace(/ new"/g, '"').replace(/ new /g, ' ');
   return html;
 }
+// ---------- Emoji-Reaktionen (lang auf eine Nachricht drücken, wie bei WhatsApp) ----------
+const RX = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎾'];
+const msgIndex = new Map(); // id -> { body, canDel, reactions } für Reaktionsleiste und Kopieren
+function rxHtml(id, list) {
+  if (!list?.length) return '';
+  const counts = {}; list.forEach((r) => { counts[r.emoji] = (counts[r.emoji] || 0) + 1; });
+  const em = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || RX.indexOf(a) - RX.indexOf(b)).slice(0, 3);
+  const minev = list.some((r) => r.profile_id === S.me.id);
+  return `<button class="rx${minev ? ' me' : ''}" data-rxlist="${id}" aria-label="Reaktionen ansehen">${em.map((e) => `<i>${e}</i>`).join('')}${list.length > 1 ? `<span>${list.length}</span>` : ''}</button>`;
+}
+// Sofort im Verlauf anzeigen, gespeichert wird im Hintergrund
+function applyReaction(id, emoji) {
+  const it = msgIndex.get(id); if (!it) return;
+  it.reactions = it.reactions.filter((r) => r.profile_id !== S.me.id);
+  if (emoji) it.reactions.push({ profile_id: S.me.id, emoji, name: S.me.name });
+  document.querySelectorAll(`#chatlist .msg[data-mid="${id}"]`).forEach((b) => {
+    b.querySelector('.rx')?.remove();
+    const h = rxHtml(id, it.reactions); if (h) b.insertAdjacentHTML('beforeend', h);
+    b.closest('.mrow')?.classList.toggle('hasrx', !!h);
+    const n = b.querySelector('.rx'); if (n && emoji) { n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump'); }
+  });
+}
+async function react(id, emoji) {
+  const it = msgIndex.get(id); if (!it) return;
+  const cur = it.reactions.find((r) => r.profile_id === S.me.id)?.emoji;
+  const next = cur === emoji ? null : emoji;
+  applyReaction(id, next); buzz(next ? [8, 30, 12] : 8);
+  try { await S.api.react(id, next); } catch (err) { applyReaction(id, cur || null); toast(errText(err)); return; }
+  S.chatStale = true;
+}
+function safeTop() { const p = document.createElement('div'); p.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden'; document.body.appendChild(p); const h = p.offsetHeight; p.remove(); return h; }
+function closeRxMenu() {
+  const o = $('#rxMenu'); if (!o) return;
+  o.classList.add('out'); setTimeout(() => o.remove(), 160);
+}
+function openRxMenu(bubble) {
+  const id = +bubble.dataset.mid, it = msgIndex.get(id); if (!it || $('#rxMenu')) return;
+  document.activeElement?.blur?.();
+  const r = bubble.getBoundingClientRect(), mine = bubble.classList.contains('mine');
+  const cur = it.reactions.find((x) => x.profile_id === S.me.id)?.emoji;
+  const o = document.createElement('div'); o.id = 'rxMenu'; o.className = 'rxmenu';
+  o.innerHTML = `<div class="rxback"></div>
+    <div class="rxbar" role="menu">${RX.map((e, i) => `<button data-rxpick="${e}" class="${e === cur ? 'on' : ''}" style="--i:${i}" aria-label="Mit ${e} reagieren">${e}</button>`).join('')}</div>
+    <div class="rxacts"><button data-rxcopy>Kopieren<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>${it.canDel ? `<button data-rxdel class="danger">Löschen<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>` : ''}</div>`;
+  const clone = bubble.cloneNode(true); clone.classList.add('rxclone'); clone.removeAttribute('data-mid');
+  clone.querySelectorAll('button').forEach((b) => b.remove());
+  Object.assign(clone.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+  o.insertBefore(clone, o.children[1]);
+  document.body.appendChild(o);
+  const bar = o.querySelector('.rxbar'), acts = o.querySelector('.rxacts');
+  const W = innerWidth, H = innerHeight, top0 = safeTop() + 12;
+  const place = (el, x) => { const w = el.offsetWidth; el.style.left = Math.max(8, Math.min(W - w - 8, mine ? x - w : x)) + 'px'; };
+  const bh = bar.offsetHeight, ah = acts.offsetHeight;
+  let barTop = r.top - bh - 10, actTop = r.bottom + 10;
+  if (barTop < top0) barTop = top0;
+  if (actTop + ah > H - 12) actTop = H - ah - 12;
+  bar.style.top = barTop + 'px'; acts.style.top = actTop + 'px';
+  place(bar, mine ? r.right : r.left); place(acts, mine ? r.right : r.left);
+  bar.style.transformOrigin = (mine ? 'right' : 'left') + ' bottom';
+  // Hintergrund schließt bei Berührung (nicht bei "click": der Finger vom langen Drücken wird gerade erst losgelassen)
+  o.querySelector('.rxback').addEventListener('pointerdown', (e) => { e.preventDefault(); closeRxMenu(); });
+  o.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.rxpick) { closeRxMenu(); return react(id, b.dataset.rxpick); }
+    if ('rxcopy' in b.dataset) { closeRxMenu(); try { await navigator.clipboard.writeText(it.body); toast('Kopiert'); } catch { toast('Kopieren nicht möglich'); } return; }
+    if ('rxdel' in b.dataset) { closeRxMenu(); confirmSheet('Nachricht löschen?', 'Sie verschwindet für alle.', 'Ja, löschen', async () => { await S.api.deleteMessage(id); toast('Nachricht gelöscht'); }); }
+  });
+  buzz(12);
+}
+function rxListSheet(id) {
+  const it = msgIndex.get(id); if (!it) return;
+  const list = [...it.reactions].sort((a, b) => (b.profile_id === S.me.id) - (a.profile_id === S.me.id) || RX.indexOf(a.emoji) - RX.indexOf(b.emoji));
+  const counts = {}; list.forEach((r) => { counts[r.emoji] = (counts[r.emoji] || 0) + 1; });
+  showSheet(`<h3 class="sheet-title">${list.length} ${list.length === 1 ? 'Reaktion' : 'Reaktionen'}</h3>
+    <div class="rxsum">${RX.filter((e) => counts[e]).map((e) => `<span>${e} <b>${counts[e]}</b></span>`).join('')}</div>
+    <div class="rxwho">${list.map((r) => `<div class="rxp">${avatar(r.name, 'sm')}<span class="n">${r.profile_id === S.me.id ? 'Du' : esc(r.name)}</span>${r.profile_id === S.me.id ? `<button class="link" data-rxundo="${id}">entfernen</button>` : ''}<span class="e">${r.emoji}</span></div>`).join('')}</div>
+    <button class="btn" data-closesheet>Schließen</button>`);
+}
+// Langes Drücken erkennen; bei Bewegung (Scrollen) abbrechen
+let lpT = 0, lpX = 0, lpY = 0;
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('#chatlist .msg[data-mid]'); clearTimeout(lpT);
+  if (!b || e.button > 0 || e.target.closest('button, a')) return;
+  lpX = e.clientX; lpY = e.clientY;
+  lpT = setTimeout(() => openRxMenu(b), 420);
+});
+document.addEventListener('pointermove', (e) => { if (lpT && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 8) { clearTimeout(lpT); lpT = 0; } });
+['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, () => { clearTimeout(lpT); lpT = 0; }));
+document.addEventListener('scroll', () => { clearTimeout(lpT); lpT = 0; }, true);
+// Rechtsklick am Computer bzw. Android-Kontextmenü öffnet dieselbe Leiste
+document.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest('#chatlist .msg[data-mid]'); if (!b) return;
+  e.preventDefault(); clearTimeout(lpT); lpT = 0; openRxMenu(b);
+});
+
 // Nur den Verlauf neu laden (z. B. bei neuen Nachrichten), Position und Schreibfeld bleiben erhalten
 async function refreshChatList() {
   const l = $('#chatlist'); if (!l) return;
@@ -1248,6 +1357,8 @@ document.addEventListener('click', async (e) => {
     }
     if (d.theme) { store.set('tci-theme', d.theme); applyTheme(d.theme); buzz(); return render(); }
     if (d.delpoll) return confirmSheet('Umfrage löschen?', 'Alle Antworten dieser Umfrage gehen verloren.', 'Ja, löschen', async () => { await S.api.deletePoll(+d.delpoll); toast('Umfrage gelöscht'); });
+    if (d.rxlist) { buzz(6); return rxListSheet(+d.rxlist); }
+    if (d.rxundo) { closeSheet(); return react(+d.rxundo, msgIndex.get(+d.rxundo)?.reactions.find((r) => r.profile_id === S.me.id)?.emoji); }
     if (d.delmsg) return confirmSheet('Nachricht löschen?', 'Sie verschwindet für alle.', 'Ja, löschen', async () => { await S.api.deleteMessage(+d.delmsg); toast('Nachricht gelöscht'); });
     if (d.confirmok) { const f = S.onConfirm; S.onConfirm = null; b.disabled = true; closeSheet(); if (f) { await f(); if (S.tab === 'chat') await refreshChatList(); else await render(); } return; }
     if (d.approve) {

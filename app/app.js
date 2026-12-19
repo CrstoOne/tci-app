@@ -449,20 +449,12 @@ const HUES = [205, 28, 160, 260, 340, 190, 45, 120];
 function initials(n) { const p = String(n || '?').replace(/\(.*?\)/g, '').split(/[ ,]+/).filter(Boolean); return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase(); }
 function avatar(n, cls = '') { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `<span class="av ${cls}" style="--h:${HUES[h % HUES.length]}" aria-hidden="true">${esc(initials(n))}</span>`; }
-// Saison-Karte: Siegesserie, Formkurve (Tabellenplatz je Spieltag) mit Spielkarten, Verhältnis-Balken
+// Saison-Karte: Siegesserie, die letzten Spiele als Karten, Verhältnis-Balken
 function winStreak(hist) { let n = 0; for (let i = hist.length - 1; i >= 0 && hist[i].cls === 'win'; i--) n++; return n; }
-function formCurve(hist, teams) {
+function formCurve(hist) {
   if (!hist.length) return '';
-  const W = 300, H = 46, n = hist.length, x = (i) => (i + 0.5) * W / n, y = (r) => 5 + (r - 1) * (H - 10) / Math.max(1, teams - 1);
-  const pts = hist.map((h, i) => [x(i), y(h.rank)]), d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
-  const last = pts[n - 1], lab = hist[n - 1].rank;
-  const spark = n > 1 ? `<div class="spark"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-      <line class="sp-grid" x1="0" x2="${W}" y1="${y(1)}" y2="${y(1)}"/><line class="sp-grid" x1="0" x2="${W}" y1="${y(teams)}" y2="${y(teams)}"/>
-      <path class="sp-area" d="${d} L${last[0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H}Z"/><path class="sp-line" d="${d}"/></svg>
-      ${pts.map((p, i) => `<i class="sp-dot${i === n - 1 ? ' last' : ''}" style="left:${(p[0] / W * 100).toFixed(2)}%;top:${p[1].toFixed(1)}px"></i>`).join('')}
-      <span class="sp-top">Platz 1</span><span class="sp-lab" style="left:${(last[0] / W * 100).toFixed(2)}%;top:${(last[1] - 17).toFixed(1)}px">${lab}.</span></div>` : '';
-  const word = { win: 'Sieg', loss: 'Niederlage', d: 'Unentschieden' };
-  return `<div class="fc-h"><b>Formkurve</b>${n > 1 ? '<span>Tabellenplatz nach jedem Spieltag</span>' : ''}</div>${spark}
+  const n = hist.length, word = { win: 'Sieg', loss: 'Niederlage', d: 'Unentschieden' };
+  return `<div class="fc-h"><b>Form</b><span>${n === 1 ? 'letztes Spiel' : `letzte ${n} Spiele`}</span></div>
     <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<div class="fg ${h.cls}${i === n - 1 ? ' last' : ''}" title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
       <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span><b>${h.us}:${h.them}</b><span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></div>`).join('')}</div>`;
 }
@@ -554,7 +546,7 @@ async function viewHome() {
     html += `<section class="card season"><div class="season-hd"><h2>Saison</h2>${streak >= 2 ? `<span class="streak">🔥 ${streak} Siege in Serie</span>` : ''}</div>
       <div class="season-row"><div class="rankwrap">${rankRing(me.rank, g.table.length)}<div class="rk"><b data-count>${me.rank}.</b><span>von ${g.table.length}</span></div></div>
       <div class="season-info"><div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div></div></div>
-      ${formCurve(hist, g.table.length)}
+      ${formCurve(hist)}
       <div class="stats"><button data-stats="points"><b data-count>${esc(me.points)}</b><span>Punkte</span>${ratioBar([[pt[0], 'bw'], [pt[1], 'bl']])}</button><button data-stats="games"><b data-count>${me.won}-${me.draw}-${me.lost}</b><span>Bilanz</span>${ratioBar([[me.won, 'bw'], [me.draw, 'bd'], [me.lost, 'bl']])}<span class="leg"><i class="w">${me.won} S</i><i class="d">${me.draw} U</i><i class="l">${me.lost} N</i></span></button><button data-stats="matches"><b data-count>${esc(me.matches)}</b><span>Matches</span>${ratioBar([[mt[0], 'bw'], [mt[1], 'bl']])}</button></div>
       <button class="link st-more" data-stats="points">Statistik ansehen ›</button></section>`;
   }

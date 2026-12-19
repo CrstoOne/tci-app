@@ -518,11 +518,13 @@ function pollRing(p, counts, opts) {
   return `<div class="pring" aria-label="${(counts.Ja || []).length} von ${total} Antworten sind Zusagen"><svg viewBox="0 0 86 86" aria-hidden="true"><defs class="pgs">${['yes', 'maybe', 'no'].map(grad).join('')}</defs>
     <circle class="pr-track" cx="43" cy="43" r="${R}"/>${arcs}</svg><div class="pr-k"><b>${(counts.Ja || []).length}</b><span>dabei</span></div></div>`;
 }
+// Löschen dürfen nur der Admin und wer die Umfrage selbst erstellt hat
+const canDelPoll = (p) => S.me.role === 'admin' || (p.created_by && p.created_by === S.me.id);
 function pollCard(p) {
   const counts = Object.fromEntries(p.options.map((o) => [o, p.votes.filter((v) => v.answer === o)]));
   const opts = [...p.options].sort((a, b) => (POLL_RANK[a] ?? 9) - (POLL_RANK[b] ?? 9));
   const mine = p.votes.find((v) => v.profile_id === S.me.id)?.answer;
-  const canDel = hasRight(S.me, 'polls'), yes = counts.Ja || [];
+  const canDel = canDelPoll(p), yes = counts.Ja || [];
   return `<div class="poll">
     <div class="pq">${esc(p.question)}</div>
     ${p.event_at ? `<div class="muted small">${fmt(p.event_at)}${p.auto ? ' · jeden Donnerstag' : ''}</div>` : ''}
@@ -1026,7 +1028,7 @@ async function chatListHtml() {
     const day = new Date(t).toDateString();
     let sep = '';
     if (day !== lastDay) { sep = `<div class="daysep"><span>${esc(dayLabel(t))}</span></div>`; lastDay = day; prev = null; }
-    if (p) { prev = null; return sep + `<div class="mrow prow${fresh(k)}"><div class="msg pmsg"><div class="meta">${ctag(p.team)}<b class="ptag">Umfrage</b> · ${esc(p.by)} · ${hm(p.created_at)}</div>${pollCard(p)}</div></div>`; }
+    if (p) { prev = null; return sep + `<div class="mrow prow${fresh(k)}"><div class="msg pmsg"><div class="meta">${ctag(p.team)}<b class="ptag">Umfrage</b> · ${esc(p.by)} · ${hm(p.created_at)}${canDelPoll(p) ? `<button class="link pdel" data-delpoll="${p.id}">löschen</button>` : ''}</div>${pollCard(p)}</div></div>`; }
     const mine = m.profile_id === S.me.id;
     // Folgenachrichten derselben Person innerhalb von 5 Minuten werden zusammengefasst (wie WhatsApp)
     const cont = prev && !m.announcement && !prev.announcement && prev.profile_id === m.profile_id && prev.team === m.team && new Date(m.created_at) - new Date(prev.created_at) < 5 * 60e3;

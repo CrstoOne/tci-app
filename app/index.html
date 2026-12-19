@@ -163,7 +163,8 @@
   .fc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 20px 2px 14px; }
   .fc-h b { font: 600 13px var(--head); color: var(--ink); } .fc-h span { font-size: 11px; color: var(--muted); text-align: right; }
   .fgames { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 5px; }
-  .fg { position: relative; border-radius: 14px; padding: 8px 2px 7px; text-align: center; min-width: 0; }
+  .fg { position: relative; border-radius: 14px; padding: 8px 2px 7px; text-align: center; min-width: 0; border: 0; font: inherit; color: inherit; width: 100%; }
+  button.fg { cursor: pointer; transition: transform .15s var(--ease); -webkit-tap-highlight-color: transparent; } button.fg:active { transform: scale(.95); }
   .fg .op { display: block; font-size: 9.5px; letter-spacing: -.01em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fg b { display: block; font: 700 16px/1.25 var(--head); margin: 1px 0; }
   .fg .fha { display: block; font: 600 9px var(--head); letter-spacing: .06em; color: var(--muted); }

@@ -455,8 +455,8 @@ function formCurve(hist) {
   if (!hist.length) return '';
   const n = hist.length, word = { win: 'Sieg', loss: 'Niederlage', d: 'Unentschieden' };
   return `<div class="fc-h"><b>Form</b><span>${n === 1 ? 'letztes Spiel' : `letzte ${n} Spiele`}</span></div>
-    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<div class="fg ${h.cls}${i === n - 1 ? ' last' : ''}" title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
-      <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span><b>${h.us}:${h.them}</b><span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></div>`).join('')}</div>`;
+    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<${h.m.report ? 'button' : 'div'} class="fg ${h.cls}${i === n - 1 ? ' last' : ''}"${h.m.report ? ` data-report="${esc(h.m.report)}" aria-label="Spielbericht: ${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}"` : ''} title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
+      <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span><b>${h.us}:${h.them}</b><span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></${h.m.report ? 'button' : 'div'}>`).join('')}</div>`;
 }
 const ratioBar = (parts) => (parts.some(([v]) => v > 0) ? `<span class="rbar">${parts.filter(([v]) => v > 0).map(([v, c]) => `<i class="${c}" style="flex:${v}"></i>`).join('')}</span>` : '');
 function greeting() { const h = new Date().getHours(); return h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'; }

@@ -153,7 +153,7 @@ create policy "Aufstellung bearbeiten" on public.lineups for all using (public.h
 
 create policy "Umfragen lesen" on public.polls for select using (public.is_member());
 create policy "Umfragen erstellen" on public.polls for insert with check (public.has_right('polls'));
-create policy "Umfragen löschen" on public.polls for delete using (public.has_right('polls'));
+create policy "Umfragen löschen" on public.polls for delete using (public.is_admin() or (public.is_member() and created_by = auth.uid() and public.in_team(team)));
 create policy "Stimmen lesen" on public.poll_votes for select using (public.is_member());
 create policy "Selbst abstimmen" on public.poll_votes for all using (profile_id = auth.uid() and public.is_member())
   with check (profile_id = auth.uid() and public.is_member());

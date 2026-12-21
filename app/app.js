@@ -541,10 +541,16 @@ function renderDemoBar() {
 }
 const roleName = (r) => ({ admin: 'Admin', captain: 'Captain', player: 'Spieler' }[r] || r);
 
-const HUES = [205, 28, 160, 260, 340, 190, 45, 120];
 function initials(n) { const p = String(n || '?').replace(/\(.*?\)/g, '').split(/[ ,]+/).filter(Boolean); return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase(); }
-function avatar(n, cls = '') { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `<span class="av ${cls}" style="--h:${HUES[h % HUES.length]}" aria-hidden="true">${esc(initials(n))}</span>`; }
+function avatar(n, cls = '') { return `<span class="av ${cls}" aria-hidden="true">${esc(initials(n))}</span>`; }
+// Ring mit Wert in der Mitte; share = gefüllter Anteil von 0 bis 1
+function ring(share, label, cls = '') {
+  const C = 2 * Math.PI * 23, f = Math.max(0, Math.min(1, share || 0));
+  return `<span class="vring ${cls}"><svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="23"/>${f ? `<circle class="fg" cx="27" cy="27" r="23" stroke-dasharray="${(f * C).toFixed(1)} ${C.toFixed(1)}"/>` : ''}</svg><b>${label}</b></span>`;
+}
+// Leistungsklasse: 25 ist die schwächste (leer), 1 die stärkste (voll)
+function lkRing(lk) { const v = parseFloat(String(lk ?? '').replace(',', '.')); return ring((25 - v) / 24, esc(lk || '–')); }
+const firstLast = (n) => String(n).split(', ').reverse().join(' ');
 // Saison-Karte: Siegesserie, die letzten Spiele als Karten, Verhältnis-Balken
 function winStreak(hist) { let n = 0; for (let i = hist.length - 1; i >= 0 && hist[i].cls === 'win'; i--) n++; return n; }
 function formCurve(hist) {
@@ -968,10 +974,10 @@ async function viewPlayerStats(seg) {
   if (!ps.length) return seg + card('Spieler-Statistik', `<p class="muted">Sobald Spielberichte da sind, siehst du hier für jeden Spieler Einsätze, Siege und Niederlagen. Sie werden 3x täglich von nuLiga geholt.</p>`);
   const aw = awards(ps, pairs);
   const head = `<div class="muted small">${esc(g.title[1] || '')} · ${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}${S.api.demo ? ' · Beispielnamen' : ''}</div>`;
-  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${avatar(fullName(p.name))}<div><b class="pn">${esc(fullName(p.name))}</b><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
-    <td class="c">${p.e[0]}:${p.e[1]}</td><td class="c">${p.d[0]}:${p.d[1]}</td><td class="c"><span class="q" style="--q:${p.q}%">${p.q}%</span></td></tr>`).join('');
+  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${ring(p.q / 100, p.q + '%', 'sm')}<div><b class="pn">${esc(fullName(p.name))}</b><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
+    <td class="c">${p.e[0]}:${p.e[1]}</td><td class="c">${p.d[0]}:${p.d[1]}</td></tr>`).join('');
   return seg + (aw.length ? card('Auszeichnungen der Saison', `<div class="awards">${aw.map(([ic, t, who, why]) => `<div class="award"><span class="aw-ic">${ic}</span><div><div class="aw-t">${esc(t)}</div><b>${esc(who.includes('&') ? who : fullName(who))}</b><div class="muted small">${esc(why)}</div></div></div>`).join('')}</div>`) : '') +
-    card('Spieler-Statistik', head + `<table class="pstats"><tr><th>Spieler</th><th class="c">Einzel</th><th class="c">Doppel</th><th class="c">Quote</th></tr>${rows}</table><p class="muted small">Tippe auf einen Namen für Details: Doppelpartner, LK-Verlauf und alle Spiele.</p>`) +
+    card('Spieler-Statistik', head + `<table class="pstats"><tr><th>Spieler</th><th class="c">Einzel</th><th class="c">Doppel</th></tr>${rows}</table><p class="muted small">Der Ring zeigt die Siegquote. Tippe auf einen Namen für Details: Doppelpartner, LK-Verlauf und alle Spiele.</p>`) +
     (pairs.length ? card('Doppel-Paarungen', pairs.slice(0, 6).map((d) => `<div class="pair"><span>${d.names.map((n) => esc(fullName(n))).join(' & ')}</span><b>${d.w}:${d.l}</b></div>`).join('')) : '');
 }
 async function openPlayer(name) {
@@ -983,7 +989,7 @@ async function openPlayer(name) {
   const gameRow = (g) => `<button class="st-row" data-report="${esc(g.m.report || '')}"><span class="st-day k">${g.kind === 'Einzel' ? 'E' : 'D'}${g.no}</span>
     <span class="st-opp"><b>${esc(shortTeam(g.opp))}</b><span class="muted small">${esc((g.m.date || '').slice(0, 6))} · gegen ${g.them.map((x) => esc(fullName(x.name))).join(' & ')}${g.kind === 'Doppel' ? ` · mit ${esc(fullName(g.us.find((x) => x.name !== name)?.name || ''))}` : ''}</span></span>
     <span class="sets">${g.sets.map(([a, b]) => `<i class="${a > b ? 'w' : 'l'}">${a}:${b}</i>`).join('')}</span><span class="badge sm ${g.won ? 'win' : g.won === false ? 'loss' : ''}">${g.won ? 'S' : g.won === false ? 'N' : '–'}</span></button>`;
-  showSheet(`<div class="ph">${avatar(fullName(p.name))}<div><h3 class="sheet-title">${esc(fullName(p.name))}</h3><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'} · Siegquote ${p.q} %</div></div></div>
+  showSheet(`<div class="ph">${ring(p.q / 100, p.q + '%')}<div><h3 class="sheet-title">${esc(fullName(p.name))}</h3><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'} · Siegquote ${p.q} %</div></div></div>
     <div class="st-grid">${tile(`${p.e[0]}:${p.e[1]}`, 'Einzel')}${tile(`${p.d[0]}:${p.d[1]}`, 'Doppel')}${tile(`${p.sets[0]}:${p.sets[1]}`, 'Sätze')}${tile(`${p.tb[0]}:${p.tb[1]}`, 'Match-Tiebreaks')}</div>
     ${lk.length ? `<h4 class="st-h">LK-Verlauf</h4><p class="st-p">${lkTxt}</p>${lkChart(lk)}` : ''}
     ${partners.length ? `<h4 class="st-h">Doppelpartner</h4>${partners.map(([n, [w, l]], i) => `<div class="pair"><span>${i === 0 && w ? '⭐ ' : ''}${esc(fullName(n))}</span><b>${w}:${l}</b></div>`).join('')}` : ''}
@@ -1271,9 +1277,10 @@ async function viewTeam() {
       <div class="filter sub"><button class="chip sm ${S.squadFilter === 'squad' ? 'on' : ''}" data-squad="squad">Aktueller Kader (${roster.filter((r) => r.in_squad).length})</button>
       <button class="chip sm ${S.squadFilter === 'all' ? 'on' : ''}" data-squad="all">Alle gemeldeten (${roster.length})</button></div>
       ${canEdit ? '<div class="note">Du darfst die Haken setzen: Wer einen Haken hat, gehört zum aktuellen Kader.</div>' : ''}
-      <table class="roster"><tr><th class="c">Rang</th><th>Name</th><th class="c">LK</th><th class="c">Kader</th></tr>
-      ${list.map((r) => `<tr class="${r.in_squad ? '' : 'out'}"><td class="c">${r.rank}</td><td><div class="pl">${avatar(r.name.split(', ').reverse().join(' '))}<div>${esc(r.name)}${r.is_captain_nuliga ? ' <span class="tag">MF</span>' : ''}<div class="muted small">Jg. ${r.birth_year || '–'}</div></div></div></td>
-        <td class="c">${esc(r.lk)}</td><td class="c">${canEdit ? `<input type="checkbox" class="big" data-squadid="${r.id}" ${r.in_squad ? 'checked' : ''} aria-label="Im Kader">` : r.in_squad ? '✓' : ''}</td></tr>`).join('')}</table>`) ;
+      <div class="roster" role="list">${list.map((r) => `<div class="ro ${r.in_squad ? '' : 'out'}" role="listitem">${lkRing(r.lk)}<div><b class="ro-n">${esc(firstLast(r.name))}</b>
+        <div class="ro-s">Rang ${r.rank} · Jg. ${r.birth_year || '–'}${r.is_captain_nuliga ? ' · <span class="ro-c">Captain</span>' : ''}</div></div>
+        ${canEdit ? `<input type="checkbox" class="big" data-squadid="${r.id}" ${r.in_squad ? 'checked' : ''} aria-label="${esc(firstLast(r.name))} im Kader">` : S.squadFilter === 'all' && r.in_squad ? '<span class="ro-k">Kader</span>' : ''}</div>`).join('')}</div>
+      <p class="muted small">Die Zahl im Ring ist die Leistungsklasse (LK). Je voller der Ring, desto stärker.</p>`);
   }
   // Aufstellung
   const matches = upcomingMatches();

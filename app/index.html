@@ -20,7 +20,7 @@
     --navy-0: #001b2e; --navy-1: #002a45; --navy-2: #003d63; --blue: #00517e; --blue-2: #1f6fa3; --sky: #5fb4e6;
     --blue-soft: #eaf3fa; --ball: #f0a23b; --ball-2: #ffc46b; --ball-soft: #fff4e3;
     --bg: #eef2f6; --card: #ffffff; --ink: #0f1b26; --text: #4b5865; --muted: #8592a0; --line: #e3e9ef;
-    --red: #d1495b; --win: #1f9d6b; --neg: #c3304a; --neg-bar: linear-gradient(90deg, #d8485f, #b8293f);
+    --red: #c3304a; --red-hi: #d8485f; --win: #1f9d6b; --neg: var(--red); --neg-bar: linear-gradient(90deg, var(--red-hi), #b8293f);
     --r: 22px; --r-sm: 14px;
     --sh-1: 0 1px 2px rgba(0,27,46,.04), 0 2px 8px rgba(0,27,46,.04);
     --sh-2: 0 2px 4px rgba(0,27,46,.04), 0 12px 32px -8px rgba(0,27,46,.14);
@@ -154,7 +154,7 @@
   .rk b { font: 700 24px var(--head); color: var(--ink); } .rk span { font-size: 11px; color: var(--muted); }
   .form { display: flex; align-items: center; gap: 5px; margin-top: 10px; }
   .form i { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; font: 700 11px var(--head); font-style: normal; color: #fff; }
-  .form .f-win { background: linear-gradient(145deg, #2bb57f, var(--win)); } .form .f-loss { background: linear-gradient(145deg, #e06a79, var(--red)); } .form .f-d { background: #a9b4bf; }
+  .form .f-win { background: linear-gradient(145deg, #2bb57f, var(--win)); } .form .f-loss { background: linear-gradient(145deg, var(--red-hi), var(--red)); } .form .f-d { background: #a9b4bf; }
   .form .muted { margin-left: 6px; }
   /* Saison-Karte: Serien-Badge, Spielkarten, Verhältnis-Balken */
   .season-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; } .season-hd h2 { margin: 0; }
@@ -179,10 +179,10 @@
   .stats .leg { display: flex; justify-content: space-between; margin: 5px 6px 0; font: 600 10px var(--head); }
   .leg i { font-style: normal; } .leg .w { color: var(--accent); } .leg .d { color: var(--muted); } .leg .l { color: var(--neg); }
   :root[data-theme=dark] .streak { color: #ffd79a; background: linear-gradient(135deg, rgba(240,162,59,.35), rgba(240,162,59,.18)); box-shadow: inset 0 1px 0 rgba(255,255,255,.15); }
-  :root[data-theme=dark] { --neg: #e88d99; --neg-bar: rgba(209,73,91,.55); } :root[data-theme=dark] .fg.loss { background: rgba(224,106,121,.1); box-shadow: inset 0 0 0 1px rgba(209,73,91,.18); } :root[data-theme=dark] .fg.loss b, :root[data-theme=dark] .leg .l { color: #e88d99; }
+  :root[data-theme=dark] { --red: #d1495b; --red-hi: #e06a79; --neg: #e88d99; --neg-bar: rgba(209,73,91,.55); } :root[data-theme=dark] .fg.loss { background: rgba(224,106,121,.1); box-shadow: inset 0 0 0 1px rgba(209,73,91,.18); } :root[data-theme=dark] .fg.loss b, :root[data-theme=dark] .leg .l { color: #e88d99; }
   :root[data-theme=dark] .rbar .bw { background: linear-gradient(90deg, #6cc0f0, #3d9ad1); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .streak { color: #ffd79a; background: linear-gradient(135deg, rgba(240,162,59,.35), rgba(240,162,59,.18)); box-shadow: inset 0 1px 0 rgba(255,255,255,.15); }
-    :root:not([data-theme=light]) { --neg: #e88d99; --neg-bar: rgba(209,73,91,.55); } :root:not([data-theme=light]) .fg.loss { background: rgba(224,106,121,.1); box-shadow: inset 0 0 0 1px rgba(209,73,91,.18); } :root:not([data-theme=light]) .fg.loss b, :root:not([data-theme=light]) .leg .l { color: #e88d99; }
+    :root:not([data-theme=light]) { --red: #d1495b; --red-hi: #e06a79; --neg: #e88d99; --neg-bar: rgba(209,73,91,.55); } :root:not([data-theme=light]) .fg.loss { background: rgba(224,106,121,.1); box-shadow: inset 0 0 0 1px rgba(209,73,91,.18); } :root:not([data-theme=light]) .fg.loss b, :root:not([data-theme=light]) .leg .l { color: #e88d99; }
     :root:not([data-theme=light]) .rbar .bw { background: linear-gradient(90deg, #6cc0f0, #3d9ad1); } }
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-top: 18px; }
   .stats > button { width: 100%; border: 0; cursor: pointer; font: inherit; text-align: center; padding: 12px 6px; border-radius: var(--r-sm); background: linear-gradient(180deg, var(--s1), var(--s2)); }
@@ -249,7 +249,7 @@
   /* Umfragen */
   .poll + .poll { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; }
   .pq { color: var(--ink); font-weight: 600; font-size: 17px; line-height: 1.3; }
-  .poll { --py1: #1f6fa3; --py2: #00517e; --pm1: var(--ball-2); --pm2: var(--ball); --pn1: #d9a3ab; --pn2: #bf7c87; --ptrack: rgba(0,81,126,.09); }
+  .poll { --py1: #1f6fa3; --py2: #00517e; --pm1: var(--ball-2); --pm2: var(--ball); --pn1: var(--red-hi); --pn2: #b8293f; --ptrack: rgba(0,81,126,.09); }
   .ptop { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
   .pring { position: relative; width: 88px; height: 88px; flex: none; }
   .pring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -279,8 +279,8 @@
   details.who .wk::after { content: "›"; display: inline-block; margin-left: 5px; transition: transform .2s var(--ease); }
   details.who[open] .wk::after { transform: rotate(90deg); }
   details.who div { padding: 4px 0; }
-  :root[data-theme=dark] .poll { --py1: #6cc0f0; --py2: #2f8fca; --pn1: #e0a7b0; --pn2: #b97683; --ptrack: rgba(255,255,255,.1); }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .poll { --py1: #6cc0f0; --py2: #2f8fca; --pn1: #e0a7b0; --pn2: #b97683; --ptrack: rgba(255,255,255,.1); } }
+  :root[data-theme=dark] .poll { --py1: #6cc0f0; --py2: #2f8fca; --pn1: #b44a5e; --pn2: #8a3044; --ptrack: rgba(255,255,255,.1); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .poll { --py1: #6cc0f0; --py2: #2f8fca; --pn1: #b44a5e; --pn2: #8a3044; --ptrack: rgba(255,255,255,.1); } }
   .notice { display: flex; gap: 12px; } .notice p { margin: 2px 0 0; color: var(--ink); }
   .notice + .notice { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
   ol.lineup, .lu ol { margin: 8px 0 12px; padding-left: 24px; color: var(--ink); }
@@ -563,7 +563,7 @@
   .board-set, .pill { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
   .board-btn { box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 8px 18px -8px rgba(240,162,59,.8); }
   .deluser { display: block; margin-top: 10px; font-size: 13px; }
-  .btn.fill.danger { background: linear-gradient(180deg, #e06a79, var(--red)); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 8px 20px -8px rgba(209,73,91,.7); }
+  .btn.fill.danger { background: linear-gradient(180deg, var(--red-hi), var(--red)); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 8px 20px -8px color-mix(in srgb, var(--red) 70%, transparent); }
   .lwelcome { color: var(--ink); font-size: 15px; margin: 6px 4px 14px; line-height: 1.45; }
   .lmode { margin: 0 0 16px; }
   /* Mannschafts-Auswahl als schmales Band über der Tab-Leiste */
@@ -772,7 +772,7 @@
   .rxacts button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 16px; border: 0; background: none; font: 500 15px var(--body); color: var(--ink); cursor: pointer; text-align: left; }
   .rxacts button + button { border-top: 1px solid var(--line); }
   .rxacts button svg { width: 19px; height: 19px; flex: none; color: var(--muted); }
-  .rxacts button.danger, .rxacts button.danger svg { color: #d1495b; }
+  .rxacts button.danger, .rxacts button.danger svg { color: var(--red); }
   .rxacts button:active { background: var(--bg); }
   .rxmenu.out { animation: rxfade .16s ease reverse both; }
   @keyframes rxfade { from { opacity: 0; } }

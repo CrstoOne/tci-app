@@ -21,4 +21,11 @@ const pools = parseClubPools(parseHTML(fs.readFileSync(path.join(__dirname, 'fix
 assert.strictEqual(pools.length, 2);
 assert.deepStrictEqual(pools[0], { rank: 1, lk: '7,2', nuliga_id: '10000001', name: 'Muster, Max', birth_year: 1990, is_captain_nuliga: false });
 assert.strictEqual(pools[1].is_captain_nuliga, true);
+// Abruf-Termine: verspätete Läufe zählen, doppelte nicht
+const { due } = require('./due');
+assert.strictEqual(due(new Date('2026-12-21T19:40:00Z'), '2026-12-21T11:15:00Z'), true); // 18-Uhr-Lauf kommt erst 20:40
+assert.strictEqual(due(new Date('2026-12-21T19:40:00Z'), '2026-12-21T17:05:00Z'), false); // schon erledigt
+assert.strictEqual(due(new Date('2026-12-21T06:37:00Z'), '2026-12-20T11:00:00Z'), false); // vor 8 Uhr
+assert.strictEqual(due(new Date('2026-12-21T07:07:00Z'), '2026-12-20T19:00:00Z'), true);
+assert.strictEqual(due(new Date('2026-07-01T06:07:00Z'), '2026-06-30T19:00:00Z'), true); // Sommerzeit: 8:07 Uhr
 console.log('Parser-Test ok');

@@ -115,6 +115,12 @@ function demoApi() {
       db.lineups = db.lineups.filter((x) => !(x.team === l.team && x.match_date === l.match_date));
       db.lineups.push({ ...l, updated_by: me }); save(); fire();
     },
+    async unread(teams, since) {
+      const neu = (x, by) => teams.includes(x.team) && new Date(x.created_at) > new Date(since) && by !== me;
+      return db.messages.filter((m) => neu(m, m.profile_id)).length + db.polls.filter((p) => neu(p, p.created_by)).length;
+    },
+    async trainingPoll() { return { active: db.training !== false, next_training: nextFriday().slice(0, 10), skipped: [] }; },
+    async setTrainingPoll(v) { db.training = v; save(); },
     onChange(f) { listeners.push(f); },
     async enablePush() { return 'demo'; },
     resetDemo() { localStorage.removeItem('tci-demo'); localStorage.removeItem('tci-demo-user'); location.reload(); },
@@ -152,7 +158,8 @@ function liveApi() {
   return {
     demo: false,
     async session() {
-      const { data } = await sb.auth.getSession();
+      const { data, error } = await sb.auth.getSession();
+      if (!data.session && error && isNetErr(error)) throw error; // kein Netz ist nicht dasselbe wie abgemeldet
       if (AUTH_HASH) history.replaceState(null, '', location.pathname + location.search); // Zugangsdaten nicht in der Adresse lassen
       if (!data.session) return null;
       meId = data.session.user.id;
@@ -168,7 +175,7 @@ function liveApi() {
       if (r.error) r = await sb.auth.verifyOtp({ email, token: code, type: 'signup' });
       ok(r);
     },
-    async signOut() { await sb.auth.signOut(); location.reload(); },
+    async signOut() { await sb.auth.signOut(); clearOffline(); setAppBadge(0); location.reload(); },
     async login(email, password) {
       const r = await sb.auth.signInWithPassword({ email, password });
       if (r.error && /invalid/i.test(r.error.message)) throw userErr('E-Mail oder Passwort falsch');
@@ -237,6 +244,14 @@ function liveApi() {
     async report(id) { return ok(await sb.from('match_reports').select('*').eq('meeting_id', id).maybeSingle())?.report || null; },
     async reports(team) { return ok(await sb.from('match_reports').select('meeting_id,report').eq('team', team)); },
     async saveLineup(l) { ok(await sb.from('lineups').upsert({ ...l, updated_by: meId, updated_at: new Date().toISOString() }, { onConflict: 'team,match_date' })); },
+    // Zahl der Nachrichten und Umfragen von anderen seit dem letzten Blick in den Chat
+    async unread(teams, since) {
+      const q = (t) => sb.from(t).select('id', { count: 'exact', head: true }).in('team', teams).gt('created_at', since);
+      const rs = await Promise.all([q('messages').neq('profile_id', meId), q('polls').or(`created_by.is.null,created_by.neq.${meId}`)]);
+      return rs.reduce((n, r) => { if (r.error) throw new Error(r.error.message); return n + (r.count || 0); }, 0);
+    },
+    async trainingPoll() { return ok(await sb.rpc('training_poll_status')); },
+    async setTrainingPoll(active) { ok(await sb.rpc('set_training_poll', { active })); },
     onChange(f) { listeners.push(f); },
     async enablePush() {
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
@@ -248,6 +263,44 @@ function liveApi() {
       return 'ok';
     },
   };
+}
+
+// ------------------------------------------------------------------
+// Ohne Netz: Jede gelesene Antwort wird auf dem Gerät gemerkt. Fehlt die Verbindung (oder dauert es zu lange),
+// zeigt die App den letzten Stand. Beim Abmelden wird alles gelöscht.
+// ------------------------------------------------------------------
+const OFF = 'tci-off:';
+const isNetErr = (e) => !!e && (e.slow || /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(String(e.message || e)));
+function clearOffline() { try { Object.keys(localStorage).filter((k) => k.startsWith(OFF)).forEach((k) => localStorage.removeItem(k)); } catch {} }
+function setOffline(on, t) {
+  if (on) S.offlineAt = Math.max(S.offline ? S.offlineAt || 0 : 0, t || 0);
+  S.offline = on;
+  $('#subline').textContent = on ? `Offline${S.offlineAt ? ' · Stand ' + fmtShort(S.offlineAt) : ''}` : 'Herren 30 & Herren 40';
+}
+function withOffline(api) {
+  for (const name of ['session', 'profiles', 'roster', 'polls', 'messages', 'announcements', 'lineups', 'report', 'reports']) {
+    const live = api[name];
+    api[name] = async (...args) => {
+      const key = OFF + name + ':' + JSON.stringify(name === 'report' ? args[0] : args), hit = store.get(key, null);
+      if (hit && !navigator.onLine) { setOffline(true, hit.t); return hit.v; }
+      const run = live(...args).then((v) => {
+        // Abgemeldet oder andere Person: gemerkte Daten gehören nicht mehr hierher
+        if (name === 'session' && (!v || (hit && hit.v.id !== v.id))) clearOffline();
+        if (v != null) store.set(key, { t: Date.now(), v });
+        setOffline(false); return v;
+      });
+      if (!hit) return run;
+      run.catch(() => {});
+      let timer;
+      try {
+        return await Promise.race([run, new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('zu langsam'), { slow: true })), 8000); })]);
+      } catch (e) {
+        if (!isNetErr(e)) throw e;
+        setOffline(true, hit.t); return hit.v;
+      } finally { clearTimeout(timer); }
+    };
+  }
+  return api;
 }
 
 // ------------------------------------------------------------------
@@ -277,7 +330,7 @@ const validTab = (t) => (TABS.includes(t) && (t !== 'admin' || S.me?.role === 'a
 function errText(err) {
   const m = String(err?.message || err || '');
   if (err?.user) return m;
-  if (!navigator.onLine || /failed to fetch|networkerror|load failed|network request failed/i.test(m)) return 'Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.';
+  if (!navigator.onLine || isNetErr(err)) return 'Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.';
   if (/password should be at least|at least \d+ characters/i.test(m)) return 'Das Passwort ist zu kurz (mindestens 8 Zeichen).';
   if (/same.*password|different from the old/i.test(m)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
   if (/rate limit|too many/i.test(m)) return 'Zu viele Versuche. Bitte kurz warten.';
@@ -289,7 +342,8 @@ function errText(err) {
 async function loadJSON(name, seedId) {
   const seed = document.getElementById(seedId)?.textContent.trim();
   if (seed) return JSON.parse(seed);
-  try { const r = await fetch(name + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {}
+  try { const r = await fetch(name + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout?.(8000) }); if (r.ok) return await r.json(); } catch {}
+  try { const c = await caches.match(new URL(name, location.href).href); if (c) return await c.json(); } catch {} // Netz zu langsam: letzter Stand
   return null;
 }
 function parseDate(s) {
@@ -350,6 +404,36 @@ function updateBadge() {
     } catch {}
   }, 300);
 }
+// Ungelesene Nachrichten: Zahl am Chat-Reiter und am App-Symbol. "Gelesen bis" merkt sich jedes Gerät selbst.
+const readKey = () => 'tci-read:' + S.me.id;
+function setAppBadge(n) {
+  if (!LIVE) return;
+  try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {}
+  // Der Service Worker zählt von hier aus weiter, solange die App geschlossen ist
+  try { caches.open('tci-badge').then((c) => c.put('./badge', new Response(String(n)))).catch(() => {}); } catch {}
+}
+function showUnread(n) {
+  const b = document.querySelector('[data-tab="chat"]');
+  if (n) { b.dataset.badge = n > 99 ? '99+' : n; b.setAttribute('aria-label', `Chat, ${n} ungelesen`); } else { delete b.dataset.badge; b.removeAttribute('aria-label'); }
+  setAppBadge(n);
+}
+let unreadT = 0;
+function updateUnread() {
+  clearTimeout(unreadT);
+  unreadT = setTimeout(async () => {
+    if (S.tab === 'chat' || !S.me?.approved) return;
+    const since = store.get(readKey(), null);
+    if (!since) { store.set(readKey(), new Date().toISOString()); return; }
+    try { const n = await S.api.unread(chatScopes(), since); if (S.tab !== 'chat') showUnread(n); } catch {}
+  }, 300);
+}
+function markRead() {
+  if (S.tab !== 'chat' || document.visibilityState !== 'visible') return;
+  clearTimeout(unreadT);
+  const old = store.get(readKey(), null);
+  if (S.chatLatest && (!old || new Date(S.chatLatest) >= new Date(old))) store.set(readKey(), S.chatLatest);
+  showUnread(0);
+}
 let renderSeq = 0, shownHtml = '';
 const viewKey = (tab) => JSON.stringify([tab, S.team, S.ligaView, S.gamesFilter, S.teamView, S.squadFilter, S.lineupMatch, S.me?.id]);
 // Start und Team im Hintergrund vorbereiten, damit der erste Wechsel dorthin sofort da ist
@@ -372,6 +456,7 @@ async function render() {
   $('#who').innerHTML = S.me ? `<button class="avatar ${S.tab === 'me' ? 'on' : ''}" data-go="me" aria-label="Mein Profil">${esc(initials(S.me.name)[0])}</button>` : '';
   document.querySelector('[data-tab="admin"]').hidden = S.me?.role !== 'admin';
   updateBadge();
+  if (S.tab !== 'chat') updateUnread();
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === S.tab); b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'); });
   renderDemoBar();
   const v = $('#view');
@@ -400,7 +485,7 @@ async function render() {
   paint(html, changed && !cached); // war schon der Zwischenstand zu sehen, nur noch still austauschen
   document.body.classList.toggle('chatmode', S.tab === 'chat');
   if (S.tab === 'chat') {
-    markSeen(); noPageDrag($('#chatForm')); fitChat(true);
+    markSeen(); markRead(); noPageDrag($('#chatForm')); fitChat(true);
     const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); }
     if (S.chatStale) { S.chatStale = false; refreshChatList().catch(() => {}); } // zwischengespeicherten Verlauf auffrischen
   }
@@ -604,7 +689,7 @@ function noGroup() {
 
 function viewLiga() {
   const g = group();
-  const seg = `<div class="filter"><button class="chip ${S.ligaView === 'table' ? 'on' : ''}" data-liga="table">Tabelle</button><button class="chip ${S.ligaView === 'games' ? 'on' : ''}" data-liga="games">Spiele</button></div>`;
+  const seg = `<div class="filter scope"><button class="chip ${S.ligaView === 'table' ? 'on' : ''}" data-liga="table">Tabelle</button><button class="chip ${S.ligaView === 'games' ? 'on' : ''}" data-liga="games">Spiele</button></div>`;
   if (!g) return seg + noGroup();
   const head = `<div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>`;
   if (S.ligaView === 'table') {
@@ -1020,6 +1105,7 @@ async function chatListHtml() {
   const ctag = (t) => sc === 'alle' && t !== 'alle' ? `<span class="ctag ${t}">Nur ${TEAMS[t]}</span> ` : '';
   const items = [...msgs.map((m) => ({ k: 'm' + m.id, t: m.created_at, m })), ...polls.map((p) => ({ k: 'p' + p.id, t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
   chatKeys = items.map((i) => i.k);
+  S.chatLatest = items.at(-1)?.t || S.chatLatest;
   // Nur wirklich neu eingetroffene Nachrichten bekommen die Einblend-Animation (nicht beim Kanalwechsel)
   const anim = S.lastScope === sc; S.lastScope = sc;
   const fresh = (k) => (anim && seenChat.size && !seenChat.has(k) ? ' new' : '');
@@ -1148,7 +1234,7 @@ async function refreshChatList() {
   const open = [...l.querySelectorAll('details[open][data-pid]')].map((d) => d.dataset.pid);
   const html = await chatListHtml();
   const l2 = $('#chatlist'); if (!l2 || S.tab !== 'chat') return;
-  l2.innerHTML = html; markSeen();
+  l2.innerHTML = html; markSeen(); markRead();
   open.forEach((id) => l2.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
   l2.scrollTop = atBottom ? l2.scrollHeight : top;
 }
@@ -1174,7 +1260,7 @@ async function viewChat() {
 }
 
 async function viewTeam() {
-  const seg = `<div class="filter"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button><button class="chip ${S.teamView === 'stats' ? 'on' : ''}" data-teamview="stats">Statistik</button></div>`;
+  const seg = `<div class="filter scope"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button><button class="chip ${S.teamView === 'stats' ? 'on' : ''}" data-teamview="stats">Statistik</button></div>`;
   if (S.teamView === 'stats') return viewPlayerStats(seg);
   const roster = await S.api.roster(S.team);
   if (S.teamView === 'squad') {
@@ -1216,12 +1302,21 @@ async function viewTeam() {
     <div class="row2"><button class="btn" data-savelu="0">Entwurf speichern</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
 }
 
+function trainingCard(tp) {
+  const fr = new Date(tp.next_training + 'T18:00'), send = new Date(tp.next_training + 'T09:00Z'); send.setDate(send.getDate() - 1); // pg_cron: Donnerstag 9 Uhr UTC
+  return `<label class="check"><input type="checkbox" data-trainpoll ${tp.active ? 'checked' : ''}> Jeden Donnerstag automatisch fragen</label>
+    <p class="muted small">${tp.active ? `Nächste Umfrage: ${fmt(send)} für das Training am ${fmt(fr, false)}.` : 'Pausiert. Es geht keine Umfrage raus, bis du sie wieder einschaltest.'}
+    ${tp.active && tp.skipped?.length ? `Fällt wegen Feiertag aus: ${tp.skipped.map((d) => fmt(new Date(d + 'T12:00'), false)).join(' und ')}.` : ''}</p>`;
+}
 async function viewAdmin() {
   if (S.me.role !== 'admin') return card('', '<p>Nur für Admins.</p>');
   const ps = await S.api.profiles();
   const pending = ps.filter((p) => !p.approved);
-  const row = (p) => `<div class="user">
-    <div class="uh"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.email || '')}</span></div>
+  const tp = await S.api.trainingPoll().catch(() => null);
+  const teamsOf = (p) => (p.teams || []).map((t) => TEAMS[t]).filter(Boolean).join(', ') || 'keine Mannschaft';
+  const row = (p) => `<details class="user" data-pid="u-${p.id}" ${p.approved ? '' : 'open'}>
+    <summary>${avatar(p.name)}<span class="un"><b>${esc(p.name)}</b><span class="muted small">${roleName(p.role)} · ${teamsOf(p)}</span></span></summary>
+    ${p.email ? `<div class="muted small uh">${esc(p.email)}</div>` : ''}
     ${!p.approved ? `<button class="btn fill sm" data-approve="${p.id}">Freischalten</button>` : ''}
     <div class="grid2">
       <label>Rolle<select data-role="${p.id}" ${p.id === S.me.id ? 'disabled' : ''}>${['player', 'captain', 'admin'].map((r) => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${roleName(r)}</option>`).join('')}</select></label>
@@ -1231,9 +1326,9 @@ async function viewAdmin() {
       : `<div class="muted small">${p.role === 'admin' ? 'Admin: darf alles.' : 'Captain: darf Ankündigungen, Umfragen, Aufstellung und Kader.'}</div>`}
     ${!S.api.demo && p.id !== S.me.id ? `<button class="btn sm" data-resetpw="${p.id}" data-resetname="${esc(p.name)}">Passwort zurücksetzen</button><div class="muted small" id="pw-${p.id}"></div>` : ''}
     ${p.id !== S.me.id ? `<button class="link danger deluser" data-deluser="${p.id}" data-delname="${esc(p.name)}">${p.approved ? 'Aus der App entfernen' : 'Anmeldung ablehnen'}</button>` : ''}
-  </div>`;
-  return (pending.length ? card(`Neue Anmeldungen (${pending.length})`, pending.map(row).join('')) : '') +
-    card('Rechte verwalten', `<p class="muted small">Hier legst du fest, wer was darf. Captains dürfen automatisch alles rund um ihre Mannschaft. Spielern kannst du einzelne Rechte geben.</p>` +
+  </details>`;
+  return (pending.length ? card(`Neue Anmeldungen (${pending.length})`, pending.map(row).join('')) : '') + (tp ? card('Trainings-Umfrage', trainingCard(tp)) : '') +
+    card('Rechte verwalten', `<p class="muted small">Hier legst du fest, wer was darf. Captains dürfen automatisch alles rund um ihre Mannschaft. Spielern kannst du einzelne Rechte geben. Tippe auf einen Namen zum Bearbeiten.</p>` +
       ps.filter((p) => p.approved).map(row).join(''));
 }
 
@@ -1385,8 +1480,12 @@ document.addEventListener('click', async (e) => {
       const size = CFG.LINEUP_SIZE?.[S.team] || 4;
       if (d.savelu === '1' && S.draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
       const m = upcomingMatches().find((x) => x.date === S.draft.date);
-      await S.api.saveLineup({ team: S.team, match_date: S.draft.date, opponent: m?.opponent || '', home: !!m?.home, players: S.draft.players, note: $('#luNote').value, published: d.savelu === '1' });
-      toast(d.savelu === '1' ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht' : 'Entwurf gespeichert'); S.draft = null; return render();
+      const note = $('#luNote').value, pub = d.savelu === '1';
+      const old = (await S.api.lineups(S.team)).find((l) => l.match_date === S.draft.date);
+      const samePlayers = !!old && old.players.length === S.draft.players.length && old.players.every((id) => S.draft.players.includes(id));
+      await S.api.saveLineup({ team: S.team, match_date: S.draft.date, opponent: m?.opponent || '', home: !!m?.home, players: samePlayers ? old.players : S.draft.players, note, published: pub });
+      toast(!pub ? 'Entwurf gespeichert' : !old?.published ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'
+        : samePlayers && old.note === note ? 'Nichts geändert, daher keine Push-Nachricht' : 'Änderung veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'); S.draft = null; return render();
     }
     if ('savename' in d) {
       const n = $('#myName').value.trim();
@@ -1438,6 +1537,7 @@ document.addEventListener('change', async (e) => {
       S.draft.players = t.checked ? [...S.draft.players, id] : S.draft.players.filter((x) => x !== id);
       return render();
     }
+    if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
     if (d.uteam) {
       const p = (await S.api.profiles()).find((x) => x.id === d.uteam);
@@ -1537,17 +1637,47 @@ measureHeader();
 
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (S.me?.approved && t && t !== S.tab) { S.tab = t; render(); } });
 
+// Zurück aus dem Hintergrund oder wieder online: Tabelle, Chat und die sichtbare Seite frisch laden.
+// (Das Handy trennt die Live-Verbindung im Hintergrund, verpasste Nachrichten kommen sonst nicht nach.)
+let refreshing = false;
+async function refreshAll() {
+  if (refreshing || !S.me?.approved) return;
+  refreshing = true;
+  try {
+    if (S.offline && navigator.onLine) { const me = await S.api.session(); if (!me) return location.reload(); S.me = me; }
+    const d = await loadJSON('data.json', 'seed-data');
+    if (d && d.updated !== S.data?.updated) { S.data = d; S.repCache = {}; S.viewCache = {}; }
+    if (S.tab === 'chat') await refreshChatList();
+    else {
+      updateBadge(); updateUnread();
+      // Nichts neu zeichnen, während jemand tippt oder eine Aufstellung bearbeitet
+      const busyEdit = document.activeElement?.matches('input, textarea, select') || (S.tab === 'team' && S.teamView === 'lineup' && hasRight(S.me, 'lineup'));
+      if (['home', 'liga', 'team'].includes(S.tab) && !busyEdit) await render();
+    }
+  } catch {} finally { refreshing = false; }
+}
+function watchReturn() {
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 3000) refreshAll();
+  });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) refreshAll(); });
+  window.addEventListener('online', refreshAll);
+  window.addEventListener('offline', () => { if (LIVE) setOffline(true, Date.now()); });
+  setInterval(() => { if (S.offline && navigator.onLine && document.visibilityState === 'visible') refreshAll(); }, 20000);
+}
+
 // ------------------------------------------------------------------
 // Start
 // ------------------------------------------------------------------
 (async function init() {
   try {
     if (LIVE && !window.supabase) {
-      await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+      await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/supabase-2.45.4.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     }
-    S.api = LIVE ? liveApi() : demoApi();
-    S.data = await loadJSON('data.json', 'seed-data');
-    S.me = await S.api.session();
+    S.api = LIVE ? withOffline(liveApi()) : demoApi();
+    [S.data, S.me] = await Promise.all([loadJSON('data.json', 'seed-data'), S.api.session()]);
   } catch (err) {
     // Kein Netz o. Ä.: verständlich melden statt endlos Platzhalter zu zeigen
     document.body.classList.add('nologin');
@@ -1572,7 +1702,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
   // Live-Änderungen gebündelt übernehmen: im Chat nur den Verlauf, auf Start die Seite (nicht während man tippt)
   let chT = 0;
   S.api.onChange(() => {
-    updateBadge();
+    updateBadge(); updateUnread();
     clearTimeout(chT);
     chT = setTimeout(() => {
       if (document.body.classList.contains('sheet-open')) return;
@@ -1581,6 +1711,7 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
     }, 250);
   });
   await render();
+  watchReturn();
   // Chat, Start und Team im Hintergrund vorladen, damit sie beim ersten Öffnen sofort da sind
   setTimeout(() => { if (S.tab !== 'chat') chatListHtml().catch(() => {}); prefetchViews(); }, 1200);
   // Benachrichtigungen schon erlaubt (z. B. bei der Registrierung)? Dann dieses Handy still anmelden.

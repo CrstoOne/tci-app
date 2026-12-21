@@ -541,10 +541,8 @@ function renderDemoBar() {
 }
 const roleName = (r) => ({ admin: 'Admin', captain: 'Captain', player: 'Spieler' }[r] || r);
 
-const HUES = [205, 28, 160, 260, 340, 190, 45, 120];
 function initials(n) { const p = String(n || '?').replace(/\(.*?\)/g, '').split(/[ ,]+/).filter(Boolean); return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase(); }
-function avatar(n, cls = '') { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `<span class="av ${cls}" style="--h:${HUES[h % HUES.length]}" aria-hidden="true">${esc(initials(n))}</span>`; }
+function avatar(n, cls = '') { return `<span class="av ${cls}" aria-hidden="true">${esc(initials(n))}</span>`; }
 // Saison-Karte: Siegesserie, die letzten Spiele als Karten, Verhältnis-Balken
 function winStreak(hist) { let n = 0; for (let i = hist.length - 1; i >= 0 && hist[i].cls === 'win'; i--) n++; return n; }
 function formCurve(hist) {
@@ -1271,8 +1269,8 @@ async function viewTeam() {
       <div class="filter sub"><button class="chip sm ${S.squadFilter === 'squad' ? 'on' : ''}" data-squad="squad">Aktueller Kader (${roster.filter((r) => r.in_squad).length})</button>
       <button class="chip sm ${S.squadFilter === 'all' ? 'on' : ''}" data-squad="all">Alle gemeldeten (${roster.length})</button></div>
       ${canEdit ? '<div class="note">Du darfst die Haken setzen: Wer einen Haken hat, gehört zum aktuellen Kader.</div>' : ''}
-      <table class="roster"><tr><th class="c">Rang</th><th>Name</th><th class="c">LK</th><th class="c">Kader</th></tr>
-      ${list.map((r) => `<tr class="${r.in_squad ? '' : 'out'}"><td class="c">${r.rank}</td><td><div class="pl">${avatar(r.name.split(', ').reverse().join(' '))}<div>${esc(r.name)}${r.is_captain_nuliga ? ' <span class="tag">MF</span>' : ''}<div class="muted small">Jg. ${r.birth_year || '–'}</div></div></div></td>
+      <table class="roster"><tr><th>Rang</th><th>Name</th><th class="c">LK</th><th class="c">Kader</th></tr>
+      ${list.map((r) => `<tr class="${r.in_squad ? '' : 'out'}"><td class="rankno">${r.rank}</td><td class="rname">${esc(r.name)}${r.is_captain_nuliga ? ' <span class="tag">MF</span>' : ''}<div class="muted small">Jg. ${r.birth_year || '–'}</div></td>
         <td class="c">${esc(r.lk)}</td><td class="c">${canEdit ? `<input type="checkbox" class="big" data-squadid="${r.id}" ${r.in_squad ? 'checked' : ''} aria-label="Im Kader">` : r.in_squad ? '✓' : ''}</td></tr>`).join('')}</table>`) ;
   }
   // Aufstellung

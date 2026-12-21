@@ -2,9 +2,9 @@ name: nuLiga-Daten aktualisieren
 
 on:
   schedule:
-    # GitHub rechnet in UTC. Wir starten zu beiden möglichen Zeiten (Winter-/Sommerzeit)
-    # und lassen unten nur die Läufe um 8, 12 und 18 Uhr deutscher Zeit durch.
-    - cron: "0 6,7,10,11,16,17 * * *"
+    # GitHub startet geplante Läufe oft verspätet oder gar nicht. Darum viele Startversuche;
+    # unten wird nur abgerufen, wenn seit 8, 12 oder 18 Uhr (deutscher Zeit) noch kein Abruf lief.
+    - cron: "7,37 6-20 * * *"
   workflow_dispatch: {}
   push:
     branches: [main]
@@ -25,18 +25,13 @@ jobs:
       name: github-pages
       url: https://crstoone.github.io/tci-app/
     steps:
-      - name: Nur um 8, 12, 18 Uhr (Europe/Berlin)
+      - uses: actions/checkout@v4
+
+      - name: Ist ein Abruf fällig? (8, 12, 18 Uhr Europe/Berlin, auch verspätet)
         id: gate
         run: |
-          H=$(TZ=Europe/Berlin date +%-H)
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "$H" = "8" ] || [ "$H" = "12" ] || [ "$H" = "18" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Übersprungen ($H Uhr)"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          node scripts/due.js >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         if: steps.gate.outputs.run == 'true'

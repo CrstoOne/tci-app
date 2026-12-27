@@ -448,7 +448,9 @@ function updateBadge() {
   }, 300);
 }
 // Ungelesene Nachrichten: Zahl am Chat-Reiter und am App-Symbol. "Gelesen bis" merkt sich jedes Gerät selbst.
+// Je Kanal ein Zeitpunkt; ältere Versionen haben einen einzigen für alle gespeichert.
 const readKey = () => 'tci-read:' + S.me.id;
+function readMarks() { const v = store.get(readKey(), null); return typeof v === 'string' ? Object.fromEntries(chatScopes().map((t) => [t, v])) : v || {}; }
 function setAppBadge(n) {
   if (!LIVE) return;
   try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {}
@@ -465,16 +467,19 @@ function updateUnread() {
   clearTimeout(unreadT);
   unreadT = setTimeout(async () => {
     if (S.tab === 'chat' || !S.me?.approved) return;
-    const since = store.get(readKey(), null);
-    if (!since) { store.set(readKey(), new Date().toISOString()); return; }
-    try { const n = await S.api.unread(chatScopes(), since); if (S.tab !== 'chat') showUnread(n); } catch {}
+    const marks = readMarks(), now = new Date().toISOString(), since = {};
+    for (const t of chatScopes()) (since[marks[t] ||= now] ||= []).push(t); // Kanäle mit gleichem Stand zusammen abfragen
+    store.set(readKey(), marks);
+    try { const ns = await Promise.all(Object.entries(since).map(([ts, teams]) => S.api.unread(teams, ts))); if (S.tab !== 'chat') showUnread(ns.reduce((a, n) => a + n, 0)); } catch {}
   }, 300);
 }
 function markRead() {
   if (S.tab !== 'chat' || document.visibilityState !== 'visible') return;
   clearTimeout(unreadT);
-  const old = store.get(readKey(), null);
-  if (S.chatLatest && (!old || new Date(S.chatLatest) >= new Date(old))) store.set(readKey(), S.chatLatest);
+  const marks = readMarks(), sc = chatScope(), latest = S.chatLatest?.[sc];
+  // Nur die Kanäle, die gerade zu sehen sind ("alle" zeigt auch die eigenen Mannschaften)
+  if (latest) for (const t of sc === 'alle' ? chatScopes() : [sc]) if (!marks[t] || new Date(latest) >= new Date(marks[t])) marks[t] = latest;
+  store.set(readKey(), marks);
   showUnread(0);
 }
 let renderSeq = 0, shownHtml = '';
@@ -1168,7 +1173,7 @@ async function chatListHtml() {
   const ctag = (t) => sc === 'alle' && t !== 'alle' ? `<span class="ctag ${t}">Nur ${TEAMS[t]}</span> ` : '';
   const items = [...msgs.map((m) => ({ k: 'm' + m.id, t: m.created_at, m })), ...polls.map((p) => ({ k: 'p' + p.id, t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
   chatKeys = items.map((i) => i.k);
-  S.chatLatest = items.at(-1)?.t || S.chatLatest;
+  if (items.length) (S.chatLatest ||= {})[sc] = items.at(-1).t;
   // Nur wirklich neu eingetroffene Nachrichten bekommen die Einblend-Animation (nicht beim Kanalwechsel)
   const anim = S.lastScope === sc; S.lastScope = sc;
   const fresh = (k) => (anim && seenChat.size && !seenChat.has(k) ? ' new' : '');

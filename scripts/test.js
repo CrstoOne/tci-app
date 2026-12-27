@@ -49,4 +49,12 @@ for (const code of inline) {
 const sw = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
 const shell = new Function(`${/const SHELL = [\s\S]*?\];\n/.exec(sw)[0]} return SHELL;`)();
 for (const f of shell) assert.ok(fs.existsSync(path.join(__dirname, '..', 'app', f)), `fehlt: ${f}`);
+// Pausenspiel: jeder Platz ist lösbar, die Zielzahl erreichbar und man kann sich nicht festfahren
+const { build, slide, explore, DIR } = require('../app/spiel.js');
+for (let n = 1; n <= 60; n++) {
+  const p = build(n), smooth = new Set([`${p.sx},${p.sy}`]); let at = [p.sx, p.sy];
+  for (const d of p.way) { const c = slide(p.m, ...at, DIR[d]); assert.ok(c.length, `Platz ${n}: Zug ohne Weg`); c.forEach((f) => smooth.add(f.join())); at = c.at(-1); }
+  assert.strictEqual(smooth.size, p.cells, `Platz ${n}: Lösung lässt Felder aus`);
+  assert.strictEqual(p.way.length, p.goal); assert.ok(explore(p.m, p.sx, p.sy).noTrap, `Platz ${n}: Sackgasse`);
+}
 console.log('Tests ok');

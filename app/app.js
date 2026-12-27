@@ -1348,7 +1348,9 @@ async function viewTeam() {
   const sel = S.lineupMatch && matches.find((m) => m.date === S.lineupMatch) || matches[0];
   const lu = lineups.find((l) => l.match_date === sel.date);
   const size = CFG.LINEUP_SIZE?.[S.team] || 4;
-  if (!S.draft || S.draft.date !== sel.date) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '' };
+  // base = Stand, auf dem der Entwurf beruht. Ohne eigene Änderungen gilt immer der neueste Stand.
+  const base = lu?.updated_at || null;
+  if (!S.draft || S.draft.date !== sel.date || (!S.draft.dirty && S.draft.base !== base)) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '', base };
   S.draft.players = S.draft.players.filter((id) => roster.some((r) => r.id === id)); // nicht mehr gemeldete Spieler würden unsichtbar mitzählen
   const squad = roster.filter((r) => r.in_squad || S.draft.players.includes(r.id)); // Aufgestellte bleiben abwählbar, auch ohne Kader-Haken
   const chosen = S.draft.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank);
@@ -1365,7 +1367,7 @@ async function viewTeam() {
     ${squad.length ? '' : '<p class="muted small">Noch niemand im Kader. Setze zuerst unter „Kader“ die Haken, dann kannst du hier auswählen.</p>'}
     <div class="pick">${squad.map((r) => `<label class="check ${S.draft.players.includes(r.id) ? 'sel' : ''}"><input type="checkbox" data-pick="${r.id}" ${S.draft.players.includes(r.id) ? 'checked' : ''}> ${r.rank}. ${esc(r.name)}</label>`).join('')}</div>
     <label>Hinweis für die Mannschaft<input id="luNote" maxlength="200" value="${esc(S.draft.note)}" placeholder="z. B. Treffpunkt 8:45 Uhr an der Anlage"></label>
-    <div class="row2"><button class="btn" data-savelu="0">Entwurf speichern</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
+    <div class="row2"><button class="btn" data-savelu="0" ${lu?.published ? 'data-withdraw="1"' : ''}>${lu?.published ? 'Zurückziehen' : 'Entwurf speichern'}</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
 }
 
 function trainingCard(tp) {
@@ -1548,15 +1550,24 @@ document.addEventListener('click', async (e) => {
       await S.api.updateProfile(d.approve, { approved: true }); toast('Freigeschaltet'); return render();
     }
     if (d.savelu) {
-      const size = CFG.LINEUP_SIZE?.[S.team] || 4;
-      if (d.savelu === '1' && S.draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
-      const m = upcomingMatches().find((x) => x.date === S.draft.date);
+      const size = CFG.LINEUP_SIZE?.[S.team] || 4, team = S.team, draft = S.draft;
+      if (d.savelu === '1' && draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
+      const m = upcomingMatches().find((x) => x.date === draft.date);
       const note = $('#luNote').value, pub = d.savelu === '1';
-      const old = (await S.api.lineups(S.team)).find((l) => l.match_date === S.draft.date);
-      const samePlayers = !!old && old.players.length === S.draft.players.length && old.players.every((id) => S.draft.players.includes(id));
-      await S.api.saveLineup({ team: S.team, match_date: S.draft.date, opponent: m?.opponent || '', home: !!m?.home, players: samePlayers ? old.players : S.draft.players, note, published: pub });
-      toast(!pub ? 'Entwurf gespeichert' : !old?.published ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'
-        : samePlayers && old.note === note ? 'Nichts geändert, daher keine Push-Nachricht' : 'Änderung veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'); S.draft = null; return render();
+      const save = async () => {
+        const old = (await S.api.lineups(team)).find((l) => l.match_date === draft.date);
+        if ((old?.updated_at || null) !== draft.base) { // jemand anderes war schneller
+          draft.base = old?.updated_at || null; draft.dirty = true;
+          return toast('Die Aufstellung wurde inzwischen von jemand anderem geändert. Tippe nochmal, um sie zu überschreiben.');
+        }
+        const samePlayers = !!old && old.players.length === draft.players.length && old.players.every((id) => draft.players.includes(id));
+        await S.api.saveLineup({ team, match_date: draft.date, opponent: m?.opponent || '', home: !!m?.home, players: samePlayers ? old.players : draft.players, note, published: pub });
+        toast(!pub ? (old?.published ? 'Zurückgezogen, die Mannschaft sieht die Aufstellung nicht mehr' : 'Entwurf gespeichert') : !old?.published ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'
+          : samePlayers && old.note === note ? 'Nichts geändert, daher keine Push-Nachricht' : 'Änderung veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'); S.draft = null; return render();
+      };
+      if (d.withdraw) return confirmSheet('Aufstellung zurückziehen?', 'Die Mannschaft sieht sie dann nicht mehr, bis du sie wieder veröffentlichst.', 'Ja, zurückziehen', save);
+      b.disabled = true;
+      try { return await save(); } finally { b.disabled = false; }
     }
     if ('savename' in d) {
       const n = $('#myName').value.trim();
@@ -1611,7 +1622,7 @@ document.addEventListener('change', async (e) => {
       const id = +d.pick, size = CFG.LINEUP_SIZE?.[S.team] || 4;
       if (t.checked && S.draft.players.length >= size) { t.checked = false; return toast(`Maximal ${size} Spieler`); }
       S.draft.players = t.checked ? [...S.draft.players, id] : S.draft.players.filter((x) => x !== id);
-      S.pickOnly = true; return await render();
+      S.draft.dirty = true; S.pickOnly = true; return await render();
     }
     if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
@@ -1625,7 +1636,7 @@ document.addEventListener('change', async (e) => {
   } catch (err) { toast(errText(err)); shownHtml = ''; render().catch(() => {}); } // Haken steht sonst falsch, obwohl nichts gespeichert ist
 });
 
-document.addEventListener('input', (e) => { if (e.target.id === 'luNote' && S.draft) S.draft.note = e.target.value; if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'luNote' && S.draft) { S.draft.note = e.target.value; S.draft.dirty = true; } if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
 function growInput() {
   const t = $('#chatInput'); if (!t) return;
   const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px';

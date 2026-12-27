@@ -38,15 +38,18 @@ jobs:
         with:
           node-version: 22
 
-      - name: Daten von nuLiga holen
+      - name: Pakete installieren und Tests
         if: steps.gate.outputs.run == 'true'
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
           npm ci --no-audit --no-fund
           npm test
-          npm run scrape
+
+      - name: Daten von nuLiga holen
+        if: steps.gate.outputs.run == 'true'
+        env: # erst hier: fremde Pakete sehen den Schlüssel beim Installieren nicht
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: npm run scrape
 
       - name: data.json speichern
         if: steps.gate.outputs.run == 'true'

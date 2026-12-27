@@ -1473,11 +1473,12 @@ function openPrivacy() {
     ${sec('Welche Anbieter sind beteiligt?', ul([
       '<b>Supabase</b>: Datenbank und Anmeldung, gespeichert in Frankfurt.',
       '<b>GitHub</b> (USA): liefert die App-Seite aus.',
+      '<b>Brevo</b> (Frankreich): verschickt die E-Mail zur Bestätigung deiner Adresse.',
       '<b>Apple, Google, Mozilla oder Microsoft</b>: stellen Push-Nachrichten zu, je nach Gerät. Der Inhalt ist dabei verschlüsselt.']) +
       '<p>Dabei können Daten in die USA gelangen.</p>')}
     ${sec('Wie lange?', '<p>Bis dein Zugang gelöscht wird. Dann verschwinden Name, E-Mail, Stimmen, Reaktionen und Push-Adresse. Chat-Nachrichten bleiben ohne deinen Namen stehen, einzelne kannst du vorher selbst löschen. Daten aus nuLiga werden davon getrennt gespeichert.</p>')}
     ${sec('Auf deinem Gerät', '<p>Die App speichert Anmeldung, Einstellungen und den letzten Stand auf dem Gerät, damit sie auch ohne Netz startet. Es gibt keine Werbung und keine Auswertung deines Verhaltens.</p>')}
-    ${sec('Deine Rechte', '<p>Du kannst Auskunft, Berichtigung, Löschung, Einschränkung und Herausgabe deiner Daten verlangen und der Nutzung widersprechen. Eine Nachricht an die Adresse oben genügt. Beschweren kannst du dich beim Landesbeauftragten für den Datenschutz Baden-Württemberg.</p><p>Ohne Name, E-Mail und Passwort ist kein Zugang möglich. Die Angaben sind freiwillig.</p>')}
+    ${sec('Deine Rechte', '<p>Du kannst Auskunft, Berichtigung, Löschung, Einschränkung und Herausgabe deiner Daten verlangen und der Nutzung widersprechen. Eine Nachricht an die Adresse oben genügt. Beschweren kannst du dich bei einer Datenschutz-Aufsicht, zum Beispiel beim Landesbeauftragten für den Datenschutz und die Informationsfreiheit Rheinland-Pfalz.</p><p>Ohne Name, E-Mail und Passwort ist kein Zugang möglich. Die Angaben sind freiwillig.</p>')}
     <p class="muted small">Stand: Dezember 2026</p></div>`);
 }
 function viewForcePw() {

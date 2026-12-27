@@ -212,8 +212,7 @@ function liveApi() {
     },
     async resendSignup(email) { ok(await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: appUrl() } })); },
     async changePassword(password) {
-      ok(await sb.auth.updateUser({ password }));
-      await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
+      ok(await sb.auth.updateUser({ password })); // den Hinweis "vorläufiges Passwort" entfernt die Datenbank
     },
     async deleteUser(userId) {
       const { data, error } = await sb.functions.invoke('admin-delete-user', { body: { user_id: userId } });
@@ -1409,6 +1408,7 @@ async function viewAdmin() {
     <summary>${avatar(p.name)}<span class="un"><b>${esc(p.name)}</b><span class="muted small">${roleName(p.role)} · ${teamsOf(p)}</span></span></summary>
     ${p.email ? `<div class="muted small uh">${esc(p.email)}</div>` : ''}
     ${!p.approved ? `<button class="btn fill sm" data-approve="${p.id}">Freischalten</button>` : ''}
+    <label>Name<input data-uname="${p.id}" value="${esc(p.name)}" maxlength="60" autocomplete="off"></label>
     <div class="grid2">
       <label>Rolle<select data-role="${p.id}" ${p.id === S.me.id ? 'disabled' : ''}>${['player', 'captain', 'admin'].map((r) => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${roleName(r)}</option>`).join('')}</select></label>
       <div><span class="lab">Mannschaften</span>${Object.entries(TEAMS).map(([id, n]) => `<label class="check"><input type="checkbox" data-uteam="${p.id}" value="${id}" ${(p.teams || []).includes(id) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
@@ -1424,9 +1424,9 @@ async function viewAdmin() {
 }
 
 function viewMe() {
-  return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
-    <button class="btn" data-savename>Name speichern</button>
-    <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
+  return card('Mein Profil', `<p><b>${esc(S.me.name)}</b></p>
+    <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>
+    <p class="muted small">${S.me.role === 'admin' ? 'Namen änderst du unter „Rechte“.' : 'Den Namen kann nur der Admin ändern.'}</p>`) +
     (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" name="new-password" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
@@ -1592,12 +1592,6 @@ document.addEventListener('click', async (e) => {
       b.disabled = true;
       try { return await save(); } finally { b.disabled = false; }
     }
-    if ('savename' in d) {
-      const n = $('#myName').value.trim();
-      if (!n) return toast('Bitte einen Namen eingeben');
-      if (n === S.me.name) return toast('Unverändert');
-      await S.api.updateProfile(S.me.id, { name: n }); S.me = await S.api.session(); toast('Name gespeichert'); return render();
-    }
     if ('push' in d) {
       b.disabled = true; const r = await S.api.enablePush().finally(() => { b.disabled = false; }); if (r === 'ok' || r === 'denied') render();
       return toast({ ok: 'Push-Nachrichten sind aktiv', demo: 'Im Demo-Modus nicht verfügbar', denied: 'Push wurde im Handy abgelehnt', unsupported: 'Dieses Gerät/dieser Browser kann keine Push-Nachrichten. Auf dem iPhone erst „Zum Home-Bildschirm“.' }[r]);
@@ -1648,6 +1642,13 @@ document.addEventListener('change', async (e) => {
       S.draft.dirty = true; S.pickOnly = true; return await render();
     }
     if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
+    if (d.uname) {
+      const name = t.value.trim();
+      if (!name) { t.value = t.defaultValue; return toast('Bitte einen Namen eingeben'); }
+      await S.api.updateProfile(d.uname, { name }); toast('Name gespeichert');
+      if (d.uname === S.me.id) S.me = await S.api.session();
+      return render();
+    }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
     if (d.uteam) {
       // Alle Haken aus dem Formular lesen: bei schnellem Tippen wäre der Stand vom Server schon veraltet

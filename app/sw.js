@@ -1,6 +1,6 @@
 // Service Worker: Offline-Betrieb und Push-Nachrichten.
-const CACHE = 'tci-v27';
-const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
+const CACHE = 'tci-v28';
+const SHELL = ['./', './index.html', './app.js', './spiel.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo.png', './icons/logo-weiss.png', './img-court.jpg', './img-court-duo.jpg',
   './data.json', './vendor/supabase-2.45.4.js',
   ...['inter-latin-400', 'inter-latin-500', 'inter-latin-600', 'poppins-latin-500', 'poppins-latin-600', 'poppins-latin-700'].map((f) => `./fonts/${f}-normal.woff2`)];

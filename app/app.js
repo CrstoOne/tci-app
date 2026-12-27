@@ -1436,6 +1436,7 @@ function viewMe() {
     card('Push-Nachrichten', `<p class="muted small">Benachrichtigung bei neuen Chat-Nachrichten, Umfragen (z. B. Donnerstag fürs Freitagstraining), Ankündigungen und Aufstellungen.
       Auf dem iPhone geht das nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).</p>
       ${pushOn() ? '<div class="note ok">✓ Auf diesem Gerät eingeschaltet.</div><button class="btn" data-push>Erneut verbinden</button>' : '<button class="btn fill" data-push>Push-Nachrichten aktivieren</button>'}`) +
+    gameCard('Pausenspiel', 'Zieh mit dem Schleppnetz den ganzen Sandplatz glatt.') +
     (S.api.demo ? card('Demo', '<button class="btn" data-resetdemo>Demo-Daten zurücksetzen</button>') : card('', '<button class="btn" data-logout>Abmelden</button>'));
 }
 
@@ -1518,9 +1519,19 @@ function welcomeSheet() {
     ${STANDALONE ? '' : `<p><b>Tipp: Leg dir die App auf den Home-Bildschirm.</b> Dann startet sie wie eine richtige App, ganz ohne App Store.</p>${installGuide(IOS ? 'ios' : 'android')}`}
     <button class="btn" data-closesheet>Los geht's</button>`);
 }
+// Pausenspiel (spiel.js): bildschirmfüllend, nutzt aber das normale Blatt (Zurück-Taste, Escape, kein Neuladen mittendrin)
+function openGame() {
+  showSheet('<div id="spiel"></div>'); $('#sheet').classList.add('full'); $('.sheet').setAttribute('aria-label', 'Platz abziehen');
+  window.TCISpiel.open($('#spiel'), store);
+}
+function gameCard(title, text) {
+  const n = store.get('tci-spiel', null)?.lv || 1;
+  return card(title, `<p>${text}</p><button class="btn" data-game>${n > 1 ? `Weiter bei Platz ${n}` : 'Platz abziehen'}</button>`);
+}
 function viewPending() {
   return card('Fast geschafft', `<p>Hallo ${esc(S.me.name || '')}, dein Zugang muss noch vom Admin freigeschaltet werden. Sobald das passiert ist, siehst du hier alles.</p>
-    <button class="btn fill" data-recheck>Schon freigeschaltet? Neu laden</button><button class="btn" data-logout>Abmelden</button>`);
+    <button class="btn fill" data-recheck>Schon freigeschaltet? Neu laden</button><button class="btn" data-logout>Abmelden</button>`) +
+    gameCard('Solange du wartest', 'Der Sandplatz muss noch abgezogen werden. Hilfst du mit?');
 }
 
 // ------------------------------------------------------------------
@@ -1633,6 +1644,7 @@ document.addEventListener('click', async (e) => {
     if (d.opp) { buzz(6); return openOpponent(d.opp); }
     if (d.player) { buzz(6); return openPlayer(d.player); }
     if ('closesheet' in d) return closeSheet();
+    if ('game' in d) { buzz(6); return openGame(); }
     if ('privacy' in d) return openPrivacy();
     if (d.loginmode) { e.preventDefault(); const em = $('#le')?.value || ''; $('#view').innerHTML = viewLogin(d.loginmode); $('#le').value = em; (em ? ($('#ln') || $('#lp')) : ($('#ln') || $('#le')))?.focus(); return; }
     if (d.resetpw) {

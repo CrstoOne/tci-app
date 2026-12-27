@@ -841,6 +841,28 @@
   /* Dunkelmodus: jede Regel zweimal, für den Schalter und für „Automatisch“ */
   :root[data-theme=dark] { --muted: #8a9cae; } :root[data-theme=dark] .ctag.h30 { color: #8cc8f0; } :root[data-theme=dark] .ctag.h40 { color: #f3b55c; } :root[data-theme=dark] .hp-badge:not(.done) { color: #f3b55c; } :root[data-theme=dark] .ring-fg { stroke: var(--accent); } :root[data-theme=dark] .link:not(.danger):not(.pdel):not(.del) { color: #8cc8f0; } :root[data-theme=dark] .msg:not(.mine) .link.del { color: #8cc8f0; } :root[data-theme=dark] .wastat span { color: #f3b55c; } :root[data-theme=dark] .wastat span.team { color: #8cc8f0; } :root[data-theme=dark] .msg.ann .meta b { color: var(--ball-2); } :root[data-theme=dark] details.who .wk { color: #8cc8f0; } :root[data-theme=dark] .rxback { background: rgba(0,0,0,.5); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --muted: #8a9cae; } :root:not([data-theme=light]) .ctag.h30 { color: #8cc8f0; } :root:not([data-theme=light]) .ctag.h40 { color: #f3b55c; } :root:not([data-theme=light]) .hp-badge:not(.done) { color: #f3b55c; } :root:not([data-theme=light]) .ring-fg { stroke: var(--accent); } :root:not([data-theme=light]) .link:not(.danger):not(.pdel):not(.del) { color: #8cc8f0; } :root:not([data-theme=light]) .msg:not(.mine) .link.del { color: #8cc8f0; } :root:not([data-theme=light]) .wastat span { color: #f3b55c; } :root:not([data-theme=light]) .wastat span.team { color: #8cc8f0; } :root:not([data-theme=light]) .msg.ann .meta b { color: var(--ball-2); } :root:not([data-theme=light]) details.who .wk { color: #8cc8f0; } :root:not([data-theme=light]) .rxback { background: rgba(0,0,0,.5); } }
+
+  /* Pausenspiel „Platz abziehen“ */
+  #sheet.full .sheet { top: 0; max-width: none; max-height: none; height: 100%; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: #2c6e45; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #sheet.full .sheet-grab { display: none; }
+  #sheet.full .sheet-x { z-index: 1; top: calc(var(--safe-t) + 10px); right: 12px; width: 44px; height: 44px; background: rgba(255,255,255,.14); color: #fff; }
+  #spiel { height: 100%; display: flex; flex-direction: column; color: #fff; -webkit-user-select: none; user-select: none; }
+  .sp-top { display: flex; align-items: center; gap: 8px; padding: calc(var(--safe-t) + 10px) 64px 0 18px; background: var(--navy-1); }
+  .sp-top .sheet-title { flex: 1; margin: 0; color: #fff; }
+  .sp-ib { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); display: grid; place-items: center; padding: 0; cursor: pointer; }
+  .sp-ib svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sp-hud { display: flex; justify-content: space-between; gap: 12px; padding: 8px 18px 14px; background: var(--navy-1); border-radius: 0 0 24px 24px; font-size: 13px; color: #b9dcf2; }
+  .sp-hud b { display: block; font: 700 19px/1.2 var(--head); color: #fff; font-variant-numeric: tabular-nums; }
+  .sp-st { color: var(--ball-2) !important; }
+  .sp-stage { position: relative; flex: 1; min-height: 0; margin-bottom: var(--safe-b); touch-action: none; overflow: hidden; }
+  .sp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .sp-hint { padding: 12px 18px 0; font-size: 14px; text-align: center; transition: opacity .3s; }
+  .sp-hint.off { opacity: 0; }
+  .sp-msg { position: absolute; inset: 34% 16px auto; text-align: center; pointer-events: none; opacity: 0; }
+  .sp-msg.go { animation: spmsg 1.7s both; }
+  .sp-msg b { display: block; font-size: 52px; line-height: 1.1; color: var(--ball-2); text-shadow: 0 3px 0 rgba(0,27,46,.6); }
+  .sp-msg span { display: inline-block; margin-top: 6px; padding: 7px 16px; border-radius: 999px; background: rgba(0,27,46,.92); font: 600 15px var(--head); }
+  @keyframes spmsg { 0%, 100% { opacity: 0; } 15%, 85% { opacity: 1; } }
 </style>
 </head>
 <body>
@@ -870,6 +892,7 @@
 
 <script id="seed-data" type="application/json"></script>
 <script src="config.js"></script>
+<script src="spiel.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

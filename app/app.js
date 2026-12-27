@@ -1627,9 +1627,9 @@ document.addEventListener('change', async (e) => {
     if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
     if (d.uteam) {
-      const p = (await S.api.profiles()).find((x) => x.id === d.uteam);
-      const teams = new Set(p.teams || []); t.checked ? teams.add(t.value) : teams.delete(t.value);
-      await S.api.updateProfile(d.uteam, { teams: [...teams] }); toast('Mannschaften gespeichert');
+      // Alle Haken aus dem Formular lesen: bei schnellem Tippen wäre der Stand vom Server schon veraltet
+      const teams = [...document.querySelectorAll(`[data-uteam="${d.uteam}"]:checked`)].map((x) => x.value);
+      await S.api.updateProfile(d.uteam, { teams }); toast('Mannschaften gespeichert');
       if (d.uteam === S.me.id) { S.me = await S.api.session(); render(); } return;
     }
     if (d.right) { await S.api.updateProfile(d.right, { [t.value]: t.checked }); toast('Recht ' + (t.checked ? 'vergeben' : 'entzogen')); return; }

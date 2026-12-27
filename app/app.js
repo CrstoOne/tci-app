@@ -615,7 +615,7 @@ function formCurve(hist) {
   if (!hist.length) return '';
   const n = hist.length, word = { win: 'Sieg', loss: 'Niederlage', d: 'Unentschieden' };
   return `<div class="fc-h"><b>Form</b><span>${n === 1 ? 'letztes Spiel' : `letzte ${n} Spiele`}</span></div>
-    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<${h.m.report ? 'button' : 'div'} class="fg ${h.cls}${i === n - 1 ? ' last' : ''}"${h.m.report ? ` data-report="${esc(h.m.report)}" aria-label="Spielbericht: ${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}"` : ''} title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
+    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<${h.m.report ? 'button' : 'div'} class="fg ${h.cls}${i === n - 1 ? ' last' : ''}"${h.m.report ? ` data-report="${esc(h.m.report)}" aria-label="${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())} ${h.us}:${h.them} ${h.home ? 'HEIM' : 'AUSW.'}, ${word[h.cls]} am ${esc(h.m.date.slice(0, 10))}, Spielbericht öffnen"` : ''} title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
       <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span><b>${h.us}:${h.them}</b><span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></${h.m.report ? 'button' : 'div'}>`).join('')}</div>`;
 }
 const ratioBar = (parts) => (parts.some(([v]) => v > 0) ? `<span class="rbar">${parts.filter(([v]) => v > 0).map(([v, c]) => `<i class="${c}" style="flex:${v}"></i>`).join('')}</span>` : '');
@@ -757,7 +757,7 @@ function viewLiga() {
   if (!g) return seg + noGroup();
   const head = `<div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>`;
   if (S.ligaView === 'table') {
-    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''} tap" data-opp="${esc(r.team)}"><td class="c">${r.rank}</td><td>${esc(r.team)}${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
+    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''} tap" data-opp="${esc(r.team)}"><td class="c">${r.rank}</td><td><button class="rowbtn" data-opp="${esc(r.team)}">${esc(r.team)}</button>${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
       <td class="c">${r.played}</td><td class="c"><b>${esc(r.points)}</b></td><td class="c">${esc(r.matches)}</td></tr>`).join('');
     return seg + card('', head) + card('', `<table><tr><th class="c">#</th><th>Mannschaft</th><th class="c">Sp</th><th class="c">Pkt</th><th class="c">Matches</th></tr>${rows}</table>`) +
       `<p class="muted small center">Tippe auf eine Mannschaft für den Gegner-Check.</p><a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Gruppe auf nuLiga öffnen</a>`;
@@ -1032,7 +1032,7 @@ async function viewPlayerStats(seg) {
   if (!ps.length) return seg + card('Spieler-Statistik', `<p class="muted">Sobald Spielberichte da sind, siehst du hier für jeden Spieler Einsätze, Siege und Niederlagen. Sie werden 3x täglich von nuLiga geholt.</p>`);
   const aw = awards(ps, pairs);
   const head = `<div class="muted small">${esc(g.title[1] || '')} · ${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}${S.api.demo ? ' · Beispielnamen' : ''}</div>`;
-  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${ring(p.q / 100, p.q + '%', 'sm')}<div><b class="pn">${esc(fullName(p.name))}</b><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
+  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${ring(p.q / 100, p.q + '%', 'sm')}<div><button class="rowbtn pn" data-player="${esc(p.name)}">${esc(fullName(p.name))}</button><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
     <td class="c">${p.e[0]}:${p.e[1]}</td><td class="c">${p.d[0]}:${p.d[1]}</td></tr>`).join('');
   return seg + (aw.length ? card('Auszeichnungen der Saison', `<div class="awards">${aw.map(([ic, t, who, why]) => `<div class="award"><span class="aw-ic">${ic}</span><div><div class="aw-t">${esc(t)}</div><b>${esc(who.includes('&') ? who : fullName(who))}</b><div class="muted small">${esc(why)}</div></div></div>`).join('')}</div>`) : '') +
     card('Spieler-Statistik', head + `<table class="pstats"><tr><th>Spieler</th><th class="c">Einzel</th><th class="c">Doppel</th></tr>${rows}</table><p class="muted small">Der Ring zeigt die Siegquote. Tippe auf einen Namen für Details: Doppelpartner, LK-Verlauf und alle Spiele.</p>`) +
@@ -1109,13 +1109,18 @@ async function openReport(url) {
     `<a class="rep-src" href="${esc(url)}" target="_blank" rel="noopener">Quelle: nuLiga</a>`;
 }
 function allMatches() { return Object.values(S.data?.teams || {}).flatMap((t) => (t.groups || []).flatMap((g) => g.matches || [])); }
+const BEHIND = 'header, #view, #dock, #demobar'; // alles hinter einem Blatt
 function showSheet(html) {
-  const had = !!$('#sheet');
+  const had = !!$('#sheet'), from = had ? S.sheetFrom : document.activeElement;
   closeSheet(true);
   const el = document.createElement('div'); el.id = 'sheet';
   el.innerHTML = `<div class="sheet-bg" data-closesheet></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grab"></div><button class="sheet-x" data-closesheet aria-label="Schließen">✕</button>${html}</div>`;
   document.body.appendChild(el); document.body.classList.add('sheet-open');
-  document.activeElement?.blur?.();
+  // Tastatur und Screenreader: ins Blatt springen, der Hintergrund ist solange gesperrt
+  S.sheetFrom = from;
+  document.querySelectorAll(BEHIND).forEach((x) => { x.inert = true; });
+  const sh = el.querySelector('.sheet'), title = sh.querySelector('h3');
+  sh.setAttribute('aria-label', title?.textContent.trim() || 'Details'); sh.tabIndex = -1; sh.focus({ preventScroll: true });
   requestAnimationFrame(() => el.classList.add('in'));
   // Android-Zurück-Taste / Wischgeste schließt das Blatt statt die App zu verlassen
   if (!had && !history.state?.sheet) history.pushState({ sheet: 1 }, '', location.hash);
@@ -1124,6 +1129,9 @@ function showSheet(html) {
 function closeSheet(keepHistory) {
   const el = $('#sheet'); if (!el) return;
   el.remove(); document.body.classList.remove('sheet-open');
+  document.querySelectorAll(BEHIND).forEach((x) => { x.inert = false; });
+  // Zurück zum Knopf, der das Blatt geöffnet hat (nicht in Textfelder, sonst springt am Handy die Tastatur auf)
+  if (S.sheetFrom?.isConnected && !S.sheetFrom.matches('input, textarea, select')) S.sheetFrom.focus({ preventScroll: true });
   if (keepHistory !== true && history.state?.sheet) history.back();
 }
 window.addEventListener('popstate', () => { if ($('#sheet')) closeSheet(true); });

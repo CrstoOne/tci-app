@@ -145,7 +145,9 @@ function nextFriday() {
 
 function liveApi() {
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
-  let meId = null;
+  let meId = null, leaving = false;
+  // Sitzung vom Server beendet (z. B. Passwort zurückgesetzt): zur Anmeldung, statt mit altem Stand weiterzulaufen
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && meId && !leaving) { leaving = true; store.set('tci-ended', 1); location.reload(); } });
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   let names = {};
   async function loadNames() { names = Object.fromEntries((ok(await sb.from('profiles').select('id,name')) || []).map((p) => [p.id, p.name])); }
@@ -187,6 +189,7 @@ function liveApi() {
       ok(r);
     },
     async signOut() {
+      leaving = true;
       const wait = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]); // ohne Netz nicht hängen bleiben
       await wait(dropPush());
       await wait(sb.auth.signOut({ scope: 'local' })); // nur dieses Gerät, andere bleiben angemeldet
@@ -1767,6 +1770,10 @@ function watchReturn() {
   }
   if (!S.me) {
     document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(AUTH_HASH ? 'login' : undefined);
+    if (store.get('tci-ended', 0)) { // bleibt stehen, bis man sich anmeldet; eine kurze Meldung übersieht man leicht
+      localStorage.removeItem('tci-ended');
+      $('.lwelcome').insertAdjacentHTML('afterend', '<div class="note" role="status">Deine Sitzung wurde beendet, zum Beispiel weil das Passwort geändert wurde. Bitte melde dich neu an.</div>');
+    }
     if (AUTH_ERR) toast('Der Link ist abgelaufen oder ungültig. Bitte melde dich mit E-Mail und Passwort an.');
     return;
   }

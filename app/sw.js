@@ -1,12 +1,15 @@
 // Service Worker: Offline-Betrieb und Push-Nachrichten.
-const CACHE = 'tci-v24';
+const CACHE = 'tci-v25';
 const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo.png', './icons/logo-weiss.png', './img-court.jpg', './img-court-duo.jpg',
-  './data.json', './vendor/supabase-2.45.4.js'];
+  './data.json', './vendor/supabase-2.45.4.js',
+  ...['inter-latin-400', 'inter-latin-500', 'inter-latin-600', 'poppins-latin-500', 'poppins-latin-600', 'poppins-latin-700'].map((f) => `./fonts/${f}-normal.woff2`)];
+const SLOW = 3000; // so lange wartet der Start auf das Netz, wenn die Datei schon auf dem Gerät liegt
+let slowUntil = 0; // war eine Datei zu langsam, warten die nächsten nicht noch einmal so lange
 const BADGE = 'tci-badge'; // Zahl am App-Symbol, bleibt über Versionen erhalten
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== BADGE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -16,15 +19,27 @@ self.addEventListener('activate', (e) => {
 // (sonst hält iOS die Dateien bis zu 10 Minuten im Browser-Zwischenspeicher).
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  // Bibliothek mit fester Versionsnummer im Namen ändert sich nie: direkt aus dem Cache
-  if (e.request.url.includes('/vendor/')) { e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request))); return; }
-  const fresh = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' });
+  // Bibliothek (Versionsnummer im Namen) und Schriften ändern sich nie: direkt aus dem Cache
+  if (/\/(vendor|fonts)\//.test(e.request.url)) {
+    e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); }
+      return res;
+    }))); return;
+  }
   // Cache-Schlüssel ohne ?t=… (sonst legt jeder data.json-Abruf einen neuen Eintrag an und der Speicher wächst endlos)
   const key = new URL(e.request.url); key.search = '';
-  e.respondWith(fresh.then((res) => {
-    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key.href, copy)); }
+  let done = false;
+  const fresh = fetch(e.request.mode === 'navigate' ? e.request.url : e.request, { cache: 'no-cache' }).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key.href, copy)).catch(() => {}); }
     return res;
-  }).catch(() => caches.match(key.href).then((r) => r || caches.match(e.request, { ignoreSearch: true }))));
+  });
+  fresh.catch(() => {}).then(() => { done = true; });
+  setTimeout(() => { if (!done) slowUntil = Date.now() + 15000; }, SLOW - 50);
+  e.waitUntil(fresh.catch(() => {})); // auch nach einer Antwort aus dem Cache zu Ende laden
+  const stored = () => caches.match(key.href).then((r) => r || caches.match(e.request, { ignoreSearch: true }));
+  // Schlechter Empfang: nach 3 Sekunden mit dem gespeicherten Stand starten statt weiter zu warten
+  const slow = new Promise((go) => setTimeout(() => stored().then((r) => { if (r) go(r); }), Date.now() < slowUntil ? 300 : SLOW));
+  e.respondWith(Promise.race([fresh.catch(() => stored().then((r) => r || Response.error())), slow]));
 });
 
 // Push-Nachricht anzeigen

@@ -40,15 +40,18 @@ Deno.serve(async (req) => {
   if (!ids.length) return Response.json({ sent: 0 });
 
   const { data: subs } = await db.from("push_subscriptions").select("endpoint, subscription").in("profile_id", ids);
-  let sent = 0;
-  for (const s of subs ?? []) {
+  // Alle Geräte gleichzeitig und mit Zeitlimit: ein hängendes Gerät hält die anderen nicht auf
+  const payload = JSON.stringify({ title, body, url });
+  const results = await Promise.all((subs ?? []).map(async (s) => {
     try {
-      await webpush.sendNotification(s.subscription, JSON.stringify({ title, body, url }));
-      sent++;
+      await webpush.sendNotification(s.subscription, payload, { timeout: 10000 });
+      return true;
     } catch (e) {
       // Abo abgelaufen -> entfernen
       if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      return false;
     }
-  }
+  }));
+  const sent = results.filter(Boolean).length;
   return Response.json({ sent });
 });

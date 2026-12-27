@@ -1426,7 +1426,8 @@ async function viewAdmin() {
 function viewMe() {
   return card('Mein Profil', `<p><b>${esc(S.me.name)}</b></p>
     <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>
-    <p class="muted small">${S.me.role === 'admin' ? 'Namen änderst du unter „Rechte“.' : 'Den Namen kann nur der Admin ändern.'}</p>`) +
+    <p class="muted small">${S.me.role === 'admin' ? 'Namen änderst du unter „Rechte“.' : 'Den Namen kann nur der Admin ändern.'}</p>
+    <button class="link plink" data-privacy>Datenschutz</button>`) +
     (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" name="new-password" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
@@ -1452,7 +1453,32 @@ function viewLogin(mode) {
       ${reg && 'Notification' in window ? '<label class="check pushok"><input type="checkbox" id="lpush" checked> Benachrichtigungen erlauben (neue Nachrichten, Umfragen, Aufstellung)</label>' : ''}
       <button class="btn fill">${reg ? 'Registrieren' : 'Anmelden'}</button></form>
     <p class="muted small">${reg ? 'Nach dem Registrieren schaltet dich der Admin frei. Danach siehst du alles.'
-      : 'Passwort vergessen? Der Admin kann es zurücksetzen.'}</p></section>`;
+      : 'Passwort vergessen? Der Admin kann es zurücksetzen.'}</p>
+    <p class="small"><button type="button" class="link plink" data-privacy>Datenschutz</button></p></section>`;
+}
+// Datenschutzhinweise (Art. 13 und 14 DSGVO). Kontakt steht in config.js unter PRIVACY.
+function openPrivacy() {
+  const c = CFG.PRIVACY || {};
+  const sec = (t, html) => `<h4>${t}</h4>${html}`, ul = (a) => `<ul>${a.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  showSheet(`<div class="privacy"><h3 class="sheet-title">Datenschutz</h3>
+    ${sec('Wer ist verantwortlich?', `<p>${esc(c.name || '[Name]')}<br>${esc(c.address || '[Anschrift]')}<br>E-Mail: ${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '[E-Mail]'}</p>`)}
+    ${sec('Welche Daten nutzt die App und wofür?', ul([
+      '<b>Zugang:</b> Name, E-Mail, Passwort (nur verschlüsselt gespeichert), Mannschaft und Rechte. Damit meldest du dich an.',
+      '<b>Mannschaft:</b> Chat-Nachrichten, Reaktionen, Antworten auf Umfragen und Aufstellungen. Damit organisieren wir Training und Spiele.',
+      '<b>Von nuLiga</b> (Portal des Tennisverbands): Name, Geburtsjahr, Leistungsklasse, Rang und Spielergebnisse der gemeldeten Spieler, auch von Gegnern.',
+      '<b>Push-Nachrichten:</b> eine Geräte-Adresse, nur wenn du Push einschaltest.',
+      '<b>Technik:</b> Beim Aufruf fallen bei den Anbietern IP-Adresse, Zeitpunkt und Gerätetyp an, damit die App ausgeliefert und geschützt werden kann.']))}
+    ${sec('Auf welcher Grundlage?', '<p>Zugang, Mannschaft, nuLiga und Technik: berechtigtes Interesse an der Organisation der Mannschaften und am sicheren Betrieb (Art. 6 Abs. 1 f DSGVO). Push: deine Einwilligung (Art. 6 Abs. 1 a DSGVO). Du kannst sie jederzeit in den Einstellungen deines Geräts zurücknehmen.</p>')}
+    ${sec('Wer sieht die Daten?', '<p>Freigeschaltete Mitglieder sehen Namen, Kader und Aufstellungen. Den Chat und die Umfragen sieht nur die jeweilige Mannschaft. Deine E-Mail sehen nur du und der Admin. Der Admin sieht alle Chats.</p>')}
+    ${sec('Welche Anbieter sind beteiligt?', ul([
+      '<b>Supabase</b>: Datenbank und Anmeldung, gespeichert in Frankfurt.',
+      '<b>GitHub</b> (USA): liefert die App-Seite aus.',
+      '<b>Apple, Google, Mozilla oder Microsoft</b>: stellen Push-Nachrichten zu, je nach Gerät. Der Inhalt ist dabei verschlüsselt.']) +
+      '<p>Dabei können Daten in die USA gelangen.</p>')}
+    ${sec('Wie lange?', '<p>Bis dein Zugang gelöscht wird. Dann verschwinden Name, E-Mail, Stimmen, Reaktionen und Push-Adresse. Chat-Nachrichten bleiben ohne deinen Namen stehen, einzelne kannst du vorher selbst löschen. Daten aus nuLiga werden davon getrennt gespeichert.</p>')}
+    ${sec('Auf deinem Gerät', '<p>Die App speichert Anmeldung, Einstellungen und den letzten Stand auf dem Gerät, damit sie auch ohne Netz startet. Es gibt keine Werbung und keine Auswertung deines Verhaltens.</p>')}
+    ${sec('Deine Rechte', '<p>Du kannst Auskunft, Berichtigung, Löschung, Einschränkung und Herausgabe deiner Daten verlangen und der Nutzung widersprechen. Eine Nachricht an die Adresse oben genügt. Beschweren kannst du dich beim Landesbeauftragten für den Datenschutz Baden-Württemberg.</p><p>Ohne Name, E-Mail und Passwort ist kein Zugang möglich. Die Angaben sind freiwillig.</p>')}
+    <p class="muted small">Stand: Dezember 2026</p></div>`);
 }
 function viewForcePw() {
   return card('Neues Passwort festlegen', `<p>Du hast dich mit einem vorläufigen Passwort vom Admin angemeldet. Bitte lege jetzt dein eigenes Passwort fest.</p>
@@ -1606,6 +1632,7 @@ document.addEventListener('click', async (e) => {
     if (d.opp) { buzz(6); return openOpponent(d.opp); }
     if (d.player) { buzz(6); return openPlayer(d.player); }
     if ('closesheet' in d) return closeSheet();
+    if ('privacy' in d) return openPrivacy();
     if (d.loginmode) { e.preventDefault(); const em = $('#le')?.value || ''; $('#view').innerHTML = viewLogin(d.loginmode); $('#le').value = em; (em ? ($('#ln') || $('#lp')) : ($('#ln') || $('#le')))?.focus(); return; }
     if (d.resetpw) {
       if (!confirm('Neues vorläufiges Passwort für ' + d.resetname + ' erzeugen?')) return;

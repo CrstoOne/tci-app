@@ -17,8 +17,10 @@ Deno.serve(async (req) => {
   const { data: me } = await admin.from("profiles").select("role, approved").eq("id", who.user.id).maybeSingle();
   if (me?.role !== "admin" || !me?.approved) return Response.json({ error: "nur für Admins" }, { status: 403, headers: cors });
 
-  const { user_id } = await req.json();
-  if (!user_id || user_id === who.user.id) return Response.json({ error: "Du kannst dich nicht selbst entfernen" }, { status: 400, headers: cors });
+  // Nur echte Nutzer-IDs: der Wert wird Teil einer Adresse, die mit Vollzugriff aufgerufen wird
+  const { user_id } = (await req.json().catch(() => null)) ?? {};
+  if (typeof user_id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user_id)) return Response.json({ error: "ungültige Nutzer-ID" }, { status: 400, headers: cors });
+  if (user_id.toLowerCase() === who.user.id) return Response.json({ error: "Du kannst dich nicht selbst entfernen" }, { status: 400, headers: cors });
   // Verweise lösen, die das Löschen sonst blockieren würden
   await admin.from("polls").update({ created_by: null }).eq("created_by", user_id);
   await admin.from("lineups").update({ updated_by: null }).eq("updated_by", user_id);

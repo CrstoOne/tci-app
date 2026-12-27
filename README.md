@@ -29,7 +29,7 @@ Spielernamen landen bewusst nicht im öffentlichen Teil, sondern nur in Supabase
 ## Einrichtung (einmalig, ca. 45 Minuten)
 
 ### 1. Supabase (Datenbank, Login, Push) – erledigt am 16.12.2026
-- Projekt `syrvjqcovapokaslhubo` (Frankfurt). Schema aus `supabase/schema.sql` ist eingespielt.
+- Projekt `syrvjqcovapokaslhubo` (Frankfurt). `supabase/schema.sql` ist der vollständige Stand der Datenbank und lässt sich in ein leeres Projekt einspielen.
 - Edge Functions `send-push` (Push-Nachrichten) und `sync-roster` (Kader von nuLiga, täglich 7:30 Uhr per pg_cron).
 - Push-Schlüssel und das interne Geheimnis erzeugt die Datenbank selbst und legt sie im Vault ab. Niemand muss Schlüssel eintragen.
 - Einzige Handarbeit: **Authentication → URL Configuration**: Site URL `https://crstoone.github.io/tci-app/`,

@@ -1,5 +1,5 @@
 // Service Worker: Offline-Betrieb und Push-Nachrichten.
-const CACHE = 'tci-v25';
+const CACHE = 'tci-v26';
 const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/apple-touch-icon.png', './icons/logo.png', './icons/logo-weiss.png', './img-court.jpg', './img-court-duo.jpg',
   './data.json', './vendor/supabase-2.45.4.js',
@@ -60,7 +60,8 @@ async function countBadge(d) {
 // Tippen auf die Nachricht öffnet die App an der richtigen Stelle
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  // Die Datenbank schickt bei Aufstellungen #team; direkt zum Reiter Aufstellung statt zum Kader
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href.replace(/#team$/, '#aufstellung');
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     // App schon offen: nur zum richtigen Bereich springen statt neu zu laden
     for (const c of list) if ('focus' in c) { c.postMessage({ go: url }); return c.focus(); }

@@ -145,7 +145,9 @@ function nextFriday() {
 
 function liveApi() {
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
-  let meId = null;
+  let meId = null, leaving = false;
+  // Sitzung vom Server beendet (z. B. Passwort zurückgesetzt): zur Anmeldung, statt mit altem Stand weiterzulaufen
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && meId && !leaving) { leaving = true; store.set('tci-ended', 1); location.reload(); } });
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   let names = {};
   async function loadNames() { names = Object.fromEntries((ok(await sb.from('profiles').select('id,name')) || []).map((p) => [p.id, p.name])); }
@@ -187,6 +189,7 @@ function liveApi() {
       ok(r);
     },
     async signOut() {
+      leaving = true;
       const wait = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]); // ohne Netz nicht hängen bleiben
       await wait(dropPush());
       await wait(sb.auth.signOut({ scope: 'local' })); // nur dieses Gerät, andere bleiben angemeldet
@@ -209,8 +212,7 @@ function liveApi() {
     },
     async resendSignup(email) { ok(await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: appUrl() } })); },
     async changePassword(password) {
-      ok(await sb.auth.updateUser({ password }));
-      await sb.rpc('password_changed'); // Hinweis "vorläufiges Passwort" entfernen
+      ok(await sb.auth.updateUser({ password })); // den Hinweis "vorläufiges Passwort" entfernt die Datenbank
     },
     async deleteUser(userId) {
       const { data, error } = await sb.functions.invoke('admin-delete-user', { body: { user_id: userId } });
@@ -354,6 +356,12 @@ const S = {
   ligaView: 'table', teamView: 'squad', chatTo: null, gamesFilter: 'tci', squadFilter: 'squad',
   lineupMatch: null, draft: null, chatDraft: '', toast: '', ann: false, votedNow: new Set(), viewCache: {},
 };
+// Push zur Aufstellung: #aufstellung ist kein eigener Bereich, sondern ein Reiter unter Team
+function openHash(t) {
+  if (t !== 'aufstellung') return t;
+  S.teamView = 'lineup'; history.replaceState(history.state, '', '#team'); return 'team';
+}
+S.tab = openHash(S.tab);
 const TABS = ['home', 'liga', 'chat', 'team', 'admin', 'me'];
 const validTab = (t) => (TABS.includes(t) && (t !== 'admin' || S.me?.role === 'admin') ? t : 'home');
 // Verständliche Fehlermeldungen statt technischer Texte
@@ -439,7 +447,9 @@ function updateBadge() {
   }, 300);
 }
 // Ungelesene Nachrichten: Zahl am Chat-Reiter und am App-Symbol. "Gelesen bis" merkt sich jedes Gerät selbst.
+// Je Kanal ein Zeitpunkt; ältere Versionen haben einen einzigen für alle gespeichert.
 const readKey = () => 'tci-read:' + S.me.id;
+function readMarks() { const v = store.get(readKey(), null); return typeof v === 'string' ? Object.fromEntries(chatScopes().map((t) => [t, v])) : v || {}; }
 function setAppBadge(n) {
   if (!LIVE) return;
   try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {}
@@ -456,24 +466,29 @@ function updateUnread() {
   clearTimeout(unreadT);
   unreadT = setTimeout(async () => {
     if (S.tab === 'chat' || !S.me?.approved) return;
-    const since = store.get(readKey(), null);
-    if (!since) { store.set(readKey(), new Date().toISOString()); return; }
-    try { const n = await S.api.unread(chatScopes(), since); if (S.tab !== 'chat') showUnread(n); } catch {}
+    const marks = readMarks(), now = new Date().toISOString(), since = {};
+    for (const t of chatScopes()) (since[marks[t] ||= now] ||= []).push(t); // Kanäle mit gleichem Stand zusammen abfragen
+    store.set(readKey(), marks);
+    try { const ns = await Promise.all(Object.entries(since).map(([ts, teams]) => S.api.unread(teams, ts))); if (S.tab !== 'chat') showUnread(ns.reduce((a, n) => a + n, 0)); } catch {}
   }, 300);
 }
 function markRead() {
   if (S.tab !== 'chat' || document.visibilityState !== 'visible') return;
   clearTimeout(unreadT);
-  const old = store.get(readKey(), null);
-  if (S.chatLatest && (!old || new Date(S.chatLatest) >= new Date(old))) store.set(readKey(), S.chatLatest);
+  const marks = readMarks(), sc = chatScope(), latest = S.chatLatest?.[sc];
+  // Nur die Kanäle, die gerade zu sehen sind ("alle" zeigt auch die eigenen Mannschaften)
+  if (latest) for (const t of sc === 'alle' ? chatScopes() : [sc]) if (!marks[t] || new Date(latest) >= new Date(marks[t])) marks[t] = latest;
+  store.set(readKey(), marks);
   showUnread(0);
 }
 let renderSeq = 0, shownHtml = '';
 const viewKey = (tab) => JSON.stringify([tab, S.team, S.ligaView, S.gamesFilter, S.teamView, S.squadFilter, S.lineupMatch, S.me?.id]);
 // Start und Team im Hintergrund vorbereiten, damit der erste Wechsel dorthin sofort da ist
 function prefetchViews() {
-  if (S.tab !== 'home') viewHome().then((h) => { S.viewCache[viewKey('home')] = h; }).catch(() => {});
-  if (S.tab !== 'team' && S.teamView === 'squad') viewTeam().then((h) => { S.viewCache[viewKey('team')] = h; }).catch(() => {});
+  const home = viewKey('home'), team = viewKey('team');
+  const keep = (key, tab) => (h) => { if (viewKey(tab) === key) S.viewCache[key] = h; }; // inzwischen gewechselt: verwerfen
+  if (S.tab !== 'home') viewHome().then(keep(home, 'home')).catch(() => {});
+  if (S.tab !== 'team' && S.teamView === 'squad') viewTeam().then(keep(team, 'team')).catch(() => {});
 }
 async function render() {
   const seq = ++renderSeq;
@@ -599,8 +614,8 @@ function formCurve(hist) {
   if (!hist.length) return '';
   const n = hist.length, word = { win: 'Sieg', loss: 'Niederlage', d: 'Unentschieden' };
   return `<div class="fc-h"><b>Form</b><span>${n === 1 ? 'letztes Spiel' : `letzte ${n} Spiele`}</span></div>
-    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<${h.m.report ? 'button' : 'div'} class="fg ${h.cls}${i === n - 1 ? ' last' : ''}"${h.m.report ? ` data-report="${esc(h.m.report)}" aria-label="Spielbericht: ${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}"` : ''} title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
-      <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span><b>${h.us}:${h.them}</b><span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></${h.m.report ? 'button' : 'div'}>`).join('')}</div>`;
+    <div class="fgames" style="--n:${n}">${hist.map((h, i) => `<${h.m.report ? 'button' : 'div'} class="fg ${h.cls}${i === n - 1 ? ' last' : ''}"${h.m.report ? ` data-report="${esc(h.m.report)}" aria-label="${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())} ${h.us}:${h.them} ${h.home ? 'HEIM' : 'AUSW.'}, ${word[h.cls]} am ${esc(h.m.date.slice(0, 10))}, Spielbericht öffnen"` : ''} title="${word[h.cls]} gegen ${esc(h.opp)}, ${esc(h.m.date.slice(0, 10))}">
+      <span class="op">${esc(shortTeam(h.opp).split('-')[0].split(' ').pop())}</span> <b>${h.us}:${h.them}</b> <span class="fha">${h.home ? 'HEIM' : 'AUSW.'}</span></${h.m.report ? 'button' : 'div'}>`).join('')}</div>`;
 }
 const ratioBar = (parts) => (parts.some(([v]) => v > 0) ? `<span class="rbar">${parts.filter(([v]) => v > 0).map(([v, c]) => `<i class="${c}" style="flex:${v}"></i>`).join('')}</span>` : '');
 function greeting() { const h = new Date().getHours(); return h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend'; }
@@ -741,7 +756,7 @@ function viewLiga() {
   if (!g) return seg + noGroup();
   const head = `<div class="league">${esc(g.title[1] || '')}</div><div class="muted small">${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}</div>`;
   if (S.ligaView === 'table') {
-    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''} tap" data-opp="${esc(r.team)}"><td class="c">${r.rank}</td><td>${esc(r.team)}${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
+    const rows = g.table.map((r) => `<tr class="${CLUB.test(r.team) ? 'me' : ''} tap" data-opp="${esc(r.team)}"><td class="c">${r.rank}</td><td><button class="rowbtn" data-opp="${esc(r.team)}">${esc(r.team)}</button>${/Auf/i.test(r.marker) ? ' <span class="up">▲</span>' : /Ab/i.test(r.marker) ? ' <span class="down">▼</span>' : ''}</td>
       <td class="c">${r.played}</td><td class="c"><b>${esc(r.points)}</b></td><td class="c">${esc(r.matches)}</td></tr>`).join('');
     return seg + card('', head) + card('', `<table><tr><th class="c">#</th><th>Mannschaft</th><th class="c">Sp</th><th class="c">Pkt</th><th class="c">Matches</th></tr>${rows}</table>`) +
       `<p class="muted small center">Tippe auf eine Mannschaft für den Gegner-Check.</p><a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Gruppe auf nuLiga öffnen</a>`;
@@ -846,15 +861,15 @@ function seasonHistory(g) {
 
 // Spielberichte der Gruppe (alle Begegnungen), einmal pro Mannschaft geladen
 async function groupReports() {
-  const g = group(); if (!g) return [];
+  const g = group(), team = S.team; if (!g) return []; // Mannschaft merken: sie kann während des Ladens wechseln
   S.repCache ||= {};
-  const c = S.repCache[S.team];
+  const c = S.repCache[team];
   if (c && Date.now() - c.t < 10 * 60e3) return c.list;
-  let rows = [];
-  try { rows = await S.api.reports(S.team); } catch (e) { /* offline */ }
+  let rows = [], loaded = true;
+  try { rows = await S.api.reports(team); } catch { loaded = false; }
   const byId = new Map(rows.map((r) => [r.meeting_id, r.report]));
   const list = g.matches.filter((m) => m.report && nums(m.result)).map((m) => ({ m, rep: byId.get(meetingId(m.report)) })).filter((x) => x.rep);
-  S.repCache[S.team] = { t: Date.now(), list };
+  if (loaded) S.repCache[team] = { t: Date.now(), list };
   return list;
 }
 // Alle Einzel/Doppel einer Mannschaft aus ihrer Sicht (us = ihre Spieler, sets = ihre Sätze zuerst)
@@ -1016,7 +1031,7 @@ async function viewPlayerStats(seg) {
   if (!ps.length) return seg + card('Spieler-Statistik', `<p class="muted">Sobald Spielberichte da sind, siehst du hier für jeden Spieler Einsätze, Siege und Niederlagen. Sie werden 3x täglich von nuLiga geholt.</p>`);
   const aw = awards(ps, pairs);
   const head = `<div class="muted small">${esc(g.title[1] || '')} · ${esc(g.title[0] || '')}${S.data.teams[S.team].status === 'letzte Saison' ? ' · letzte Saison' : ''}${S.api.demo ? ' · Beispielnamen' : ''}</div>`;
-  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${ring(p.q / 100, p.q + '%', 'sm')}<div><b class="pn">${esc(fullName(p.name))}</b><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
+  const rows = ps.map((p) => `<tr class="${p.name === myName ? 'me' : ''}" data-player="${esc(p.name)}"><td><div class="pl">${ring(p.q / 100, p.q + '%', 'sm')}<div><button class="rowbtn pn" data-player="${esc(p.name)}">${esc(fullName(p.name))}</button><div class="muted small">${p.n} ${p.n === 1 ? 'Einsatz' : 'Einsätze'}</div></div></div></td>
     <td class="c">${p.e[0]}:${p.e[1]}</td><td class="c">${p.d[0]}:${p.d[1]}</td></tr>`).join('');
   return seg + (aw.length ? card('Auszeichnungen der Saison', `<div class="awards">${aw.map(([ic, t, who, why]) => `<div class="award"><span class="aw-ic">${ic}</span><div><div class="aw-t">${esc(t)}</div><b>${esc(who.includes('&') ? who : fullName(who))}</b><div class="muted small">${esc(why)}</div></div></div>`).join('')}</div>`) : '') +
     card('Spieler-Statistik', head + `<table class="pstats"><tr><th>Spieler</th><th class="c">Einzel</th><th class="c">Doppel</th></tr>${rows}</table><p class="muted small">Der Ring zeigt die Siegquote. Tippe auf einen Namen für Details: Doppelpartner, LK-Verlauf und alle Spiele.</p>`) +
@@ -1053,9 +1068,10 @@ async function openOpponent(team) {
     <h4 class="st-h">Gegen uns</h4>${h2h.length ? h2h.map(matchRow).join('') : '<p class="muted small">In dieser Saison noch kein Duell.</p>'}
     <div id="oppPlayers"></div>
     <h4 class="st-h">Ihre Spiele</h4>${played.filter((m) => !isOurs(m)).map(matchRow).join('') || '<p class="muted small">Noch keine anderen Spiele.</p>'}</div>`);
+  const box = $('#oppPlayers'); // nur dieses Blatt füllen, nicht ein inzwischen geöffnetes anderes
   const games = teamGames(await groupReports(), (n) => n === team);
   const ps = playerStats(games).filter((p) => p.lk.length);
-  const box = $('#oppPlayers'); if (!box || !ps.length) return;
+  if (!box.isConnected || !ps.length) return;
   const top = ps.map((p) => ({ ...p, best: Math.min(...p.lk.map((x) => x.lk)) })).sort((a, b) => a.best - b.best).slice(0, 6);
   box.innerHTML = `<h4 class="st-h">Ihre stärksten Spieler</h4><div class="muted small" style="margin-bottom:6px">Nach bester LK in dieser Saison, mit Bilanz im Einzel.</div>` +
     top.map((p) => `<div class="pair"><span>${esc(fullName(p.name))} <em class="muted">LK ${lkFmt(p.best)}</em></span><b>${p.e[0]}:${p.e[1]}</b></div>`).join('');
@@ -1067,9 +1083,10 @@ async function openReport(url) {
   const id = new URL(url).searchParams.get('meeting');
   showSheet(`<div class="rep-head"><div class="rep-teams"><span class="${CLUB.test(m.home) ? 'tci' : ''}">${esc(m.home)}</span><b class="rep-score">${esc(m.result)}</b><span class="${CLUB.test(m.guest) ? 'tci' : ''}">${esc(m.guest)}</span></div>
     <div class="muted small">${fmt(parseDate(m.date))}</div></div><div id="repBody"><div class="sk"><i></i><i></i></div><div class="sk"><i></i><i></i><i></i></div></div>`);
+  const body = $('#repBody'); // nur dieses Blatt füllen, nicht ein inzwischen geöffnetes anderes
   let rep = null;
-  try { rep = await S.api.report(id, m); } catch (e) { /* offline */ }
-  const body = $('#repBody'); if (!body) return;
+  try { rep = await S.api.report(id, m); } catch { /* offline */ }
+  if (!body.isConnected) return;
   if (!rep) { body.innerHTML = `<p class="muted">Der Spielbericht ist noch nicht geladen. Er wird 3x täglich von nuLiga geholt.</p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Auf nuLiga ansehen</a>`; return; }
   const names = (ps) => ps.map((p) => `<span>${esc(p.name.replace(/^(.+), (.+)$/, '$2 $1'))}${p.lk ? ` <em>LK ${esc(p.lk)}</em>` : ''}</span>`).join('');
   const block = (kind) => {
@@ -1091,13 +1108,18 @@ async function openReport(url) {
     `<a class="rep-src" href="${esc(url)}" target="_blank" rel="noopener">Quelle: nuLiga</a>`;
 }
 function allMatches() { return Object.values(S.data?.teams || {}).flatMap((t) => (t.groups || []).flatMap((g) => g.matches || [])); }
+const BEHIND = 'header, #view, #dock, #demobar'; // alles hinter einem Blatt
 function showSheet(html) {
-  const had = !!$('#sheet');
+  const had = !!$('#sheet'), from = had ? S.sheetFrom : document.activeElement;
   closeSheet(true);
   const el = document.createElement('div'); el.id = 'sheet';
   el.innerHTML = `<div class="sheet-bg" data-closesheet></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grab"></div><button class="sheet-x" data-closesheet aria-label="Schließen">✕</button>${html}</div>`;
   document.body.appendChild(el); document.body.classList.add('sheet-open');
-  document.activeElement?.blur?.();
+  // Tastatur und Screenreader: ins Blatt springen, der Hintergrund ist solange gesperrt
+  S.sheetFrom = from;
+  document.querySelectorAll(BEHIND).forEach((x) => { x.inert = true; });
+  const sh = el.querySelector('.sheet'), title = sh.querySelector('h3');
+  sh.setAttribute('aria-label', title?.textContent.trim() || 'Details'); sh.tabIndex = -1; sh.focus({ preventScroll: true });
   requestAnimationFrame(() => el.classList.add('in'));
   // Android-Zurück-Taste / Wischgeste schließt das Blatt statt die App zu verlassen
   if (!had && !history.state?.sheet) history.pushState({ sheet: 1 }, '', location.hash);
@@ -1106,6 +1128,9 @@ function showSheet(html) {
 function closeSheet(keepHistory) {
   const el = $('#sheet'); if (!el) return;
   el.remove(); document.body.classList.remove('sheet-open');
+  document.querySelectorAll(BEHIND).forEach((x) => { x.inert = false; });
+  // Zurück zum Knopf, der das Blatt geöffnet hat (nicht in Textfelder, sonst springt am Handy die Tastatur auf)
+  if (S.sheetFrom?.isConnected && !S.sheetFrom.matches('input, textarea, select')) S.sheetFrom.focus({ preventScroll: true });
   if (keepHistory !== true && history.state?.sheet) history.back();
 }
 window.addEventListener('popstate', () => { if ($('#sheet')) closeSheet(true); });
@@ -1155,7 +1180,7 @@ async function chatListHtml() {
   const ctag = (t) => sc === 'alle' && t !== 'alle' ? `<span class="ctag ${t}">Nur ${TEAMS[t]}</span> ` : '';
   const items = [...msgs.map((m) => ({ k: 'm' + m.id, t: m.created_at, m })), ...polls.map((p) => ({ k: 'p' + p.id, t: p.created_at, p }))].sort((a, b) => new Date(a.t) - new Date(b.t));
   chatKeys = items.map((i) => i.k);
-  S.chatLatest = items.at(-1)?.t || S.chatLatest;
+  if (items.length) (S.chatLatest ||= {})[sc] = items.at(-1).t;
   // Nur wirklich neu eingetroffene Nachrichten bekommen die Einblend-Animation (nicht beim Kanalwechsel)
   const anim = S.lastScope === sc; S.lastScope = sc;
   const fresh = (k) => (anim && seenChat.size && !seenChat.has(k) ? ' new' : '');
@@ -1345,7 +1370,9 @@ async function viewTeam() {
   const sel = S.lineupMatch && matches.find((m) => m.date === S.lineupMatch) || matches[0];
   const lu = lineups.find((l) => l.match_date === sel.date);
   const size = CFG.LINEUP_SIZE?.[S.team] || 4;
-  if (!S.draft || S.draft.date !== sel.date) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '' };
+  // base = Stand, auf dem der Entwurf beruht. Ohne eigene Änderungen gilt immer der neueste Stand.
+  const base = lu?.updated_at || null;
+  if (!S.draft || S.draft.date !== sel.date || (!S.draft.dirty && S.draft.base !== base)) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '', base };
   S.draft.players = S.draft.players.filter((id) => roster.some((r) => r.id === id)); // nicht mehr gemeldete Spieler würden unsichtbar mitzählen
   const squad = roster.filter((r) => r.in_squad || S.draft.players.includes(r.id)); // Aufgestellte bleiben abwählbar, auch ohne Kader-Haken
   const chosen = S.draft.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank);
@@ -1362,7 +1389,7 @@ async function viewTeam() {
     ${squad.length ? '' : '<p class="muted small">Noch niemand im Kader. Setze zuerst unter „Kader“ die Haken, dann kannst du hier auswählen.</p>'}
     <div class="pick">${squad.map((r) => `<label class="check ${S.draft.players.includes(r.id) ? 'sel' : ''}"><input type="checkbox" data-pick="${r.id}" ${S.draft.players.includes(r.id) ? 'checked' : ''}> ${r.rank}. ${esc(r.name)}</label>`).join('')}</div>
     <label>Hinweis für die Mannschaft<input id="luNote" maxlength="200" value="${esc(S.draft.note)}" placeholder="z. B. Treffpunkt 8:45 Uhr an der Anlage"></label>
-    <div class="row2"><button class="btn" data-savelu="0">Entwurf speichern</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
+    <div class="row2"><button class="btn" data-savelu="0" ${lu?.published ? 'data-withdraw="1"' : ''}>${lu?.published ? 'Zurückziehen' : 'Entwurf speichern'}</button><button class="btn fill" data-savelu="1">Veröffentlichen + Push</button></div>`);
 }
 
 function trainingCard(tp) {
@@ -1381,6 +1408,7 @@ async function viewAdmin() {
     <summary>${avatar(p.name)}<span class="un"><b>${esc(p.name)}</b><span class="muted small">${roleName(p.role)} · ${teamsOf(p)}</span></span></summary>
     ${p.email ? `<div class="muted small uh">${esc(p.email)}</div>` : ''}
     ${!p.approved ? `<button class="btn fill sm" data-approve="${p.id}">Freischalten</button>` : ''}
+    <label>Name<input data-uname="${p.id}" value="${esc(p.name)}" maxlength="60" autocomplete="off"></label>
     <div class="grid2">
       <label>Rolle<select data-role="${p.id}" ${p.id === S.me.id ? 'disabled' : ''}>${['player', 'captain', 'admin'].map((r) => `<option value="${r}" ${p.role === r ? 'selected' : ''}>${roleName(r)}</option>`).join('')}</select></label>
       <div><span class="lab">Mannschaften</span>${Object.entries(TEAMS).map(([id, n]) => `<label class="check"><input type="checkbox" data-uteam="${p.id}" value="${id}" ${(p.teams || []).includes(id) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
@@ -1396,9 +1424,9 @@ async function viewAdmin() {
 }
 
 function viewMe() {
-  return card('Mein Profil', `<label>Name in der App<input id="myName" value="${esc(S.me.name)}" maxlength="60"></label>
-    <button class="btn" data-savename>Name speichern</button>
-    <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>`) +
+  return card('Mein Profil', `<p><b>${esc(S.me.name)}</b></p>
+    <p class="muted small">Rolle: ${roleName(S.me.role)} · Mannschaften: ${(S.me.teams || []).map((t) => TEAMS[t]).join(', ') || '–'}</p>
+    <p class="muted small">${S.me.role === 'admin' ? 'Namen änderst du unter „Rechte“.' : 'Den Namen kann nur der Admin ändern.'}</p>`) +
     (S.api.demo ? '' : card('Passwort ändern', `<form id="pwForm"><label>Neues Passwort<input id="np" name="new-password" type="password" minlength="8" placeholder="mindestens 8 Zeichen" required autocomplete="new-password"></label><button class="btn">Speichern</button></form>`)) +
     card('Darstellung', `<div class="themes">${[['auto', 'Automatisch', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'],
       ['light', 'Hell', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
@@ -1545,21 +1573,24 @@ document.addEventListener('click', async (e) => {
       await S.api.updateProfile(d.approve, { approved: true }); toast('Freigeschaltet'); return render();
     }
     if (d.savelu) {
-      const size = CFG.LINEUP_SIZE?.[S.team] || 4;
-      if (d.savelu === '1' && S.draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
-      const m = upcomingMatches().find((x) => x.date === S.draft.date);
+      const size = CFG.LINEUP_SIZE?.[S.team] || 4, team = S.team, draft = S.draft;
+      if (d.savelu === '1' && draft.players.length < size) return toast(`Bitte ${size} Spieler wählen`);
+      const m = upcomingMatches().find((x) => x.date === draft.date);
       const note = $('#luNote').value, pub = d.savelu === '1';
-      const old = (await S.api.lineups(S.team)).find((l) => l.match_date === S.draft.date);
-      const samePlayers = !!old && old.players.length === S.draft.players.length && old.players.every((id) => S.draft.players.includes(id));
-      await S.api.saveLineup({ team: S.team, match_date: S.draft.date, opponent: m?.opponent || '', home: !!m?.home, players: samePlayers ? old.players : S.draft.players, note, published: pub });
-      toast(!pub ? 'Entwurf gespeichert' : !old?.published ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'
-        : samePlayers && old.note === note ? 'Nichts geändert, daher keine Push-Nachricht' : 'Änderung veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'); S.draft = null; return render();
-    }
-    if ('savename' in d) {
-      const n = $('#myName').value.trim();
-      if (!n) return toast('Bitte einen Namen eingeben');
-      if (n === S.me.name) return toast('Unverändert');
-      await S.api.updateProfile(S.me.id, { name: n }); S.me = await S.api.session(); toast('Name gespeichert'); return render();
+      const save = async () => {
+        const old = (await S.api.lineups(team)).find((l) => l.match_date === draft.date);
+        if ((old?.updated_at || null) !== draft.base) { // jemand anderes war schneller
+          draft.base = old?.updated_at || null; draft.dirty = true;
+          return toast('Die Aufstellung wurde inzwischen von jemand anderem geändert. Tippe nochmal, um sie zu überschreiben.');
+        }
+        const samePlayers = !!old && old.players.length === draft.players.length && old.players.every((id) => draft.players.includes(id));
+        await S.api.saveLineup({ team, match_date: draft.date, opponent: m?.opponent || '', home: !!m?.home, players: samePlayers ? old.players : draft.players, note, published: pub });
+        toast(!pub ? (old?.published ? 'Zurückgezogen, die Mannschaft sieht die Aufstellung nicht mehr' : 'Entwurf gespeichert') : !old?.published ? 'Veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'
+          : samePlayers && old.note === note ? 'Nichts geändert, daher keine Push-Nachricht' : 'Änderung veröffentlicht, die Mannschaft bekommt eine Push-Nachricht'); S.draft = null; return render();
+      };
+      if (d.withdraw) return confirmSheet('Aufstellung zurückziehen?', 'Die Mannschaft sieht sie dann nicht mehr, bis du sie wieder veröffentlichst.', 'Ja, zurückziehen', save);
+      b.disabled = true;
+      try { return await save(); } finally { b.disabled = false; }
     }
     if ('push' in d) {
       b.disabled = true; const r = await S.api.enablePush().finally(() => { b.disabled = false; }); if (r === 'ok' || r === 'denied') render();
@@ -1608,21 +1639,28 @@ document.addEventListener('change', async (e) => {
       const id = +d.pick, size = CFG.LINEUP_SIZE?.[S.team] || 4;
       if (t.checked && S.draft.players.length >= size) { t.checked = false; return toast(`Maximal ${size} Spieler`); }
       S.draft.players = t.checked ? [...S.draft.players, id] : S.draft.players.filter((x) => x !== id);
-      S.pickOnly = true; return await render();
+      S.draft.dirty = true; S.pickOnly = true; return await render();
     }
     if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
+    if (d.uname) {
+      const name = t.value.trim();
+      if (!name) { t.value = t.defaultValue; return toast('Bitte einen Namen eingeben'); }
+      await S.api.updateProfile(d.uname, { name }); toast('Name gespeichert');
+      if (d.uname === S.me.id) S.me = await S.api.session();
+      return render();
+    }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
     if (d.uteam) {
-      const p = (await S.api.profiles()).find((x) => x.id === d.uteam);
-      const teams = new Set(p.teams || []); t.checked ? teams.add(t.value) : teams.delete(t.value);
-      await S.api.updateProfile(d.uteam, { teams: [...teams] }); toast('Mannschaften gespeichert');
+      // Alle Haken aus dem Formular lesen: bei schnellem Tippen wäre der Stand vom Server schon veraltet
+      const teams = [...document.querySelectorAll(`[data-uteam="${d.uteam}"]:checked`)].map((x) => x.value);
+      await S.api.updateProfile(d.uteam, { teams }); toast('Mannschaften gespeichert');
       if (d.uteam === S.me.id) { S.me = await S.api.session(); render(); } return;
     }
     if (d.right) { await S.api.updateProfile(d.right, { [t.value]: t.checked }); toast('Recht ' + (t.checked ? 'vergeben' : 'entzogen')); return; }
   } catch (err) { toast(errText(err)); shownHtml = ''; render().catch(() => {}); } // Haken steht sonst falsch, obwohl nichts gespeichert ist
 });
 
-document.addEventListener('input', (e) => { if (e.target.id === 'luNote' && S.draft) S.draft.note = e.target.value; if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'luNote' && S.draft) { S.draft.note = e.target.value; S.draft.dirty = true; } if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
 function growInput() {
   const t = $('#chatInput'); if (!t) return;
   const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px';
@@ -1715,7 +1753,7 @@ function onScroll() {
 window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 measureHeader();
 
-window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (S.me?.approved && t && t !== S.tab) { closeSheet(true); S.tab = t; render().catch((err) => toast(errText(err))); } });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1), t = S.me?.approved ? openHash(h) : h; if (S.me?.approved && t && (t !== S.tab || t !== h)) { closeSheet(true); S.tab = t; render().catch((err) => toast(errText(err))); } });
 
 // Zurück aus dem Hintergrund oder wieder online: Tabelle, Chat und die sichtbare Seite frisch laden.
 // (Das Handy trennt die Live-Verbindung im Hintergrund, verpasste Nachrichten kommen sonst nicht nach.)
@@ -1767,6 +1805,10 @@ function watchReturn() {
   }
   if (!S.me) {
     document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(AUTH_HASH ? 'login' : undefined);
+    if (store.get('tci-ended', 0)) { // bleibt stehen, bis man sich anmeldet; eine kurze Meldung übersieht man leicht
+      localStorage.removeItem('tci-ended');
+      $('.lwelcome').insertAdjacentHTML('afterend', '<div class="note" role="status">Deine Sitzung wurde beendet, zum Beispiel weil das Passwort geändert wurde. Bitte melde dich neu an.</div>');
+    }
     if (AUTH_ERR) toast('Der Link ist abgelaufen oder ungültig. Bitte melde dich mit E-Mail und Passwort an.');
     return;
   }

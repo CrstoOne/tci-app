@@ -11,14 +11,14 @@ Es gibt **eine** App für alle. Was jemand sieht und darf, hängt von seiner Rol
 
 **Funktionen:** Trainings-Umfrage automatisch jeden Donnerstag (Push), Chat je Mannschaft mit Ankündigungen,
 Kader aus der nuLiga-Meldeliste mit Haken, Aufstellung je Spieltag (Reihenfolge nach Rangliste, Push bei Veröffentlichung),
-Tabelle und Ergebnisse (8, 12, 18 Uhr aus nuLiga; verspätete GitHub-Läufe holen den Abruf nach).
+Tabelle und Ergebnisse (morgens ab 5, ab 12 und ab 18 Uhr aus nuLiga; verspätete GitHub-Läufe holen den Abruf nach).
 An Feiertagen fällt die Trainings-Umfrage aus, unter **Rechte** kann der Admin sie pausieren.
 Ohne Netz zeigt die App den zuletzt geladenen Stand.
 
 ## Bausteine (alles im kostenlosen Rahmen)
 
 ```
-nuLiga ──(GitHub Actions 8/12/18 Uhr)──► Tabelle/Spiele: app/data.json (öffentlich)
+nuLiga ──(GitHub Actions 5/12/18 Uhr)──► Tabelle/Spiele: app/data.json (öffentlich)
                                      └─► Meldeliste/Kader: Supabase (nur nach Login)
 Handy (PWA auf GitHub Pages) ◄──► Supabase: Login per E-Mail-Link, Datenbank, Chat live, Rechte
                                    └─ pg_cron Donnerstag 10 Uhr ─► Umfrage ─► Edge Function ─► Push

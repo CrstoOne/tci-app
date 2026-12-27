@@ -25,7 +25,28 @@ assert.strictEqual(pools[1].is_captain_nuliga, true);
 const { due } = require('./due');
 assert.strictEqual(due(new Date('2026-12-21T19:40:00Z'), '2026-12-21T11:15:00Z'), true); // 18-Uhr-Lauf kommt erst 20:40
 assert.strictEqual(due(new Date('2026-12-21T19:40:00Z'), '2026-12-21T17:05:00Z'), false); // schon erledigt
-assert.strictEqual(due(new Date('2026-12-21T06:37:00Z'), '2026-12-20T11:00:00Z'), false); // vor 8 Uhr
+assert.strictEqual(due(new Date('2026-12-21T06:37:00Z'), '2026-12-20T11:00:00Z'), true); // ab 5 Uhr
+assert.strictEqual(due(new Date('2026-12-21T03:37:00Z'), '2026-12-20T11:00:00Z'), false); // vor 5 Uhr
 assert.strictEqual(due(new Date('2026-12-21T07:07:00Z'), '2026-12-20T19:00:00Z'), true);
 assert.strictEqual(due(new Date('2026-07-01T06:07:00Z'), '2026-06-30T19:00:00Z'), true); // Sommerzeit: 8:07 Uhr
-console.log('Parser-Test ok');
+// Fällt die Vereinsseite aus, bleibt die aktuelle Saison stehen
+const { pickGroups } = require('./groups');
+const h30 = { match: '^Herren 30\\b', fallbackGroups: ['alt'] }, h40 = { match: '^Herren 40\\b', fallbackGroups: [] };
+const club = [{ team: 'Herren 30 (4er)', groupUrl: 'neu' }];
+assert.deepStrictEqual(pickGroups(h30, club, null), { groups: ['neu'], status: 'aktuell' });
+assert.deepStrictEqual(pickGroups(h30, [], { status: 'aktuell', groups: [{ url: 'neu' }] }), { groups: ['neu'], status: 'aktuell' });
+assert.deepStrictEqual(pickGroups(h30, [{ team: 'Damen', groupUrl: 'x' }], { status: 'aktuell', groups: [{ url: 'neu' }] }), { groups: ['neu'], status: 'letzte Saison' });
+assert.deepStrictEqual(pickGroups(h30, [], null), { groups: ['alt'], status: 'letzte Saison' });
+assert.deepStrictEqual(pickGroups(h40, club, { status: 'noch keine Gruppe', groups: [] }), { groups: [], status: 'noch keine Gruppe' });
+// Schutzregel (CSP) in index.html: Prüfsumme muss zum eingebetteten Skript passen, sonst greift die Farbwahl beim Start nicht
+const page = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
+const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+for (const code of inline) {
+  const sum = require('crypto').createHash('sha256').update(code).digest('base64');
+  assert.ok(page.includes(`'sha256-${sum}'`), `CSP in index.html anpassen: 'sha256-${sum}'`);
+}
+// Alles, was der Service Worker vorab speichert, muss es geben (eine fehlende Datei verhindert jedes Update)
+const sw = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
+const shell = new Function(`${/const SHELL = [\s\S]*?\];\n/.exec(sw)[0]} return SHELL;`)();
+for (const f of shell) assert.ok(fs.existsSync(path.join(__dirname, '..', 'app', f)), `fehlt: ${f}`);
+console.log('Tests ok');

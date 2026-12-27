@@ -72,6 +72,7 @@ function demoApi() {
     async profiles() { return db.profiles; },
     async updateProfile(id, patch) { Object.assign(prof(id), patch); save(); },
     async deleteUser(id) { db.profiles = db.profiles.filter((p) => p.id !== id); db.votes = db.votes.filter((v) => v.profile_id !== id); db.roster.forEach((r) => { if (r.profile_id === id) r.profile_id = null; }); save(); },
+    async pendingCount() { return db.profiles.filter((p) => !p.approved).length; },
     async roster(team) { return db.roster.filter((r) => r.team === team).sort((a, b) => a.rank - b.rank); },
     async setSquad(id, v) { db.roster.find((r) => r.id === id).in_squad = v; save(); },
     async linkPlayer(rosterId, profileId) { db.roster.find((r) => r.id === rosterId).profile_id = profileId || null; save(); },
@@ -154,7 +155,17 @@ function liveApi() {
     if (ids.some((id) => id && !(id in names)) && Date.now() - namesAt > 5000) { namesAt = Date.now(); await loadNames(); }
   }
   const listeners = [];
-  sb.channel('tci').on('postgres_changes', { event: '*', schema: 'public' }, () => listeners.forEach((f) => f())).subscribe();
+  let channel = null; // Live-Verbindung erst öffnen, wenn jemand angemeldet ist (vorher gibt es nichts zu hören)
+  function listen() {
+    channel ||= sb.channel('tci').on('postgres_changes', { event: '*', schema: 'public' }, () => listeners.forEach((f) => f())).subscribe();
+  }
+  const saveSub = (sub) => sb.from('push_subscriptions').upsert({ endpoint: sub.endpoint, profile_id: meId, subscription: sub.toJSON() });
+  // Beim Abmelden bekommt dieses Handy keine Nachrichten der abgemeldeten Person mehr
+  async function dropPush() {
+    const reg = await navigator.serviceWorker?.getRegistration(), sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    await Promise.allSettled([sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint), sub.unsubscribe()]);
+  }
   return {
     demo: false,
     async session() {
@@ -175,7 +186,14 @@ function liveApi() {
       if (r.error) r = await sb.auth.verifyOtp({ email, token: code, type: 'signup' });
       ok(r);
     },
-    async signOut() { await sb.auth.signOut(); clearOffline(); setAppBadge(0); location.reload(); },
+    async signOut() {
+      const wait = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]); // ohne Netz nicht hängen bleiben
+      await wait(dropPush());
+      await wait(sb.auth.signOut({ scope: 'local' })); // nur dieses Gerät, andere bleiben angemeldet
+      // Ohne Netz behält die Bibliothek die Anmeldung. Dann hier löschen, sonst wäre man nach dem Neuladen wieder drin.
+      try { localStorage.removeItem(sb.auth.storageKey); } catch {}
+      clearOffline(); setAppBadge(0); location.reload();
+    },
     async login(email, password) {
       const r = await sb.auth.signInWithPassword({ email, password });
       if (r.error && /invalid/i.test(r.error.message)) throw userErr('E-Mail oder Passwort falsch');
@@ -185,6 +203,8 @@ function liveApi() {
       const r = await sb.auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: appUrl() } });
       if (r.error && /registered|exists/i.test(r.error.message)) throw userErr('Diese E-Mail ist schon registriert. Bitte „Anmelden“ nutzen.');
       ok(r);
+      // Schon vergebene E-Mail: Supabase meldet keinen Fehler, verschickt aber auch keine Mail
+      if (r.data.user && !r.data.session && r.data.user.identities?.length === 0) throw userErr('Diese E-Mail ist schon registriert. Bitte „Anmelden“ nutzen.');
       return { confirm: !r.data.session }; // true: Bestätigungs-Mail ist unterwegs
     },
     async resendSignup(email) { ok(await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: appUrl() } })); },
@@ -206,6 +226,10 @@ function liveApi() {
       const { data: em } = await sb.from('profile_emails').select('id,email');
       const byId = Object.fromEntries((em || []).map((e) => [e.id, e.email]));
       return ps.map((p) => ({ ...p, email: byId[p.id] || p.email }));
+    },
+    async pendingCount() {
+      const { count, error } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('approved', false);
+      if (error) throw new Error(error.message); return count || 0;
     },
     async updateProfile(id, patch) { ok(await sb.from('profiles').update(patch).eq('id', id)); },
     async roster(team) {
@@ -252,14 +276,17 @@ function liveApi() {
     },
     async trainingPoll() { return ok(await sb.rpc('training_poll_status')); },
     async setTrainingPoll(active) { ok(await sb.rpc('set_training_poll', { active })); },
-    onChange(f) { listeners.push(f); },
+    onChange(f) { listeners.push(f); listen(); },
     async enablePush() {
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
       if (await Notification.requestPermission() !== 'granted') return 'denied';
       const reg = await navigator.serviceWorker.ready;
       const key = Uint8Array.from(atob(CFG.VAPID_PUBLIC_KEY.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - CFG.VAPID_PUBLIC_KEY.length % 4) % 4)), (c) => c.charCodeAt(0));
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      ok(await sb.from('push_subscriptions').upsert({ endpoint: sub.endpoint, profile_id: meId, subscription: sub.toJSON() }));
+      const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const sub = await subscribe(), { error } = await saveSub(sub);
+      if (error && /row-level security/i.test(error.message)) { // Gerät gehört noch einer anderen Person: neu verbinden
+        await sub.unsubscribe(); ok(await saveSub(await subscribe()));
+      } else if (error) throw new Error(error.message);
       return 'ok';
     },
   };
@@ -283,11 +310,14 @@ function withOffline(api) {
     api[name] = async (...args) => {
       const key = OFF + name + ':' + JSON.stringify(name === 'report' ? args[0] : args), hit = store.get(key, null);
       if (hit && !navigator.onLine) { setOffline(true, hit.t); return hit.v; }
+      let late = false;
       const run = live(...args).then((v) => {
         // Abgemeldet oder andere Person: gemerkte Daten gehören nicht mehr hierher
         if (name === 'session' && (!v || (hit && hit.v.id !== v.id))) clearOffline();
         if (v != null) store.set(key, { t: Date.now(), v });
-        setOffline(false); return v;
+        setOffline(false);
+        if (late) setTimeout(refreshAll, 0); // die Seite zeigt noch den alten Stand
+        return v;
       });
       if (!hit) return run;
       run.catch(() => {});
@@ -296,7 +326,7 @@ function withOffline(api) {
         return await Promise.race([run, new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('zu langsam'), { slow: true })), 8000); })]);
       } catch (e) {
         if (!isNetErr(e)) throw e;
-        setOffline(true, hit.t); return hit.v;
+        late = !!e.slow; setOffline(true, hit.t); return hit.v;
       } finally { clearTimeout(timer); }
     };
   }
@@ -309,7 +339,7 @@ function withOffline(api) {
 // Rückkehr aus einer Bestätigungs-Mail: Supabase hängt die Anmeldung an die Adresse (#access_token=…&type=signup)
 const AUTH_HASH = /access_token=|error_description=/.test(location.hash) ? location.hash : '';
 const AUTH_TYPE = (AUTH_HASH.match(/type=(\w+)/) || [])[1] || '';
-const AUTH_ERR = decodeURIComponent(((AUTH_HASH.match(/error_description=([^&]+)/) || [])[1] || '').replace(/\+/g, ' '));
+const AUTH_ERR = /error_description=/.test(AUTH_HASH);
 const STANDALONE = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let installEvt = null; // Android/Chrome: Installations-Dialog für später aufheben
@@ -352,6 +382,7 @@ function parseDate(s) {
 }
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 function fmt(d, time = true) {
+  if (d == null) return ''; // z. B. „Termin offen“
   if (!(d instanceof Date)) d = new Date(d);
   if (isNaN(d)) return '';
   const t = time && (d.getHours() || d.getMinutes()) ? `, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} Uhr` : '';
@@ -378,7 +409,10 @@ function renderToast() { $('#toast').textContent = S.toast; $('#toast').classLis
 // Offene Spiele des TCI (aus nuLiga) – im Demo-Modus mit Beispiel-Spieltagen
 function upcomingMatches() {
   const g = group();
-  const open = (g?.matches || []).filter((m) => (CLUB.test(m.home) || CLUB.test(m.guest)) && !outcome(m))
+  // Ohne Termin geht noch nichts, und vergangene Spiele ohne Ergebnis (verlegt, nie eingetragen) sind nicht mehr „das nächste“
+  const today = isoDay(new Date());
+  const open = (g?.matches || []).filter((m) => (CLUB.test(m.home) || CLUB.test(m.guest)) && !outcome(m) && parseDate(m.date) && isoDay(parseDate(m.date)) >= today)
+    .sort((a, b) => parseDate(a.date) - parseDate(b.date))
     .map((m) => ({ date: isoDay(parseDate(m.date)), label: m.date, opponent: CLUB.test(m.home) ? m.guest : m.home, home: CLUB.test(m.home) }));
   if (open.length || !S.api.demo) return open;
   return [
@@ -397,7 +431,7 @@ function updateBadge() {
   clearTimeout(badgeT);
   badgeT = setTimeout(async () => {
     try {
-      const n = (await S.api.profiles()).filter((p) => !p.approved).length;
+      const n = await S.api.pendingCount();
       const b = document.querySelector('[data-tab="admin"]');
       if (n) b.dataset.badge = n; else delete b.dataset.badge;
       if (n !== S.pending) { S.pending = n; if (S.tab === 'home') render(); }
@@ -462,29 +496,37 @@ async function render() {
   const v = $('#view');
   const key = viewKey(S.tab);
   const paint = (html, animate) => {
-    if (html === shownHtml && !animate) return; // nichts geändert -> DOM nicht anfassen (kein Flackern, keine verschluckten Tipper)
+    if (html === shownHtml && !animate) return false; // nichts geändert -> DOM nicht anfassen (kein Flackern, keine verschluckten Tipper)
     const open = [...v.querySelectorAll('details[open][data-pid]')].map((d) => d.dataset.pid); // "Wer kommt?" bleibt offen
     v.innerHTML = html; shownHtml = html;
     open.forEach((id) => v.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
     v.classList.toggle('enter', !!animate);
     if (animate) { void v.offsetWidth; countUp(v); }
+    return true;
   };
+  let cached;
   if (changed) {
     // Sofort umschalten: Layout, und den zuletzt gesehenen Stand des Bereichs (oder einen Platzhalter).
     // Frische Daten werden danach still nachgeladen.
     document.body.classList.toggle('chatmode', S.tab === 'chat');
     S.lastTab = S.tab; S.lastTeam = S.team;
-    var cached = S.tab !== 'chat' && S.viewCache[key];
+    cached = S.tab !== 'chat' && S.viewCache[key];
     if (cached) paint(cached, true);
     else if (['home', 'team', 'admin'].includes(S.tab)) { v.innerHTML = '<div class="sk"><i></i><i></i></div><div class="sk big"></div><div class="sk"><i></i><i></i><i></i></div>'; shownHtml = ''; }
   }
   const views = { home: viewHome, liga: viewLiga, chat: viewChat, team: viewTeam, admin: viewAdmin, me: viewMe };
-  const html = await views[S.tab]();
+  let html;
+  try { html = await views[S.tab](); } catch (err) {
+    if (seq !== renderSeq) return;
+    if ((!changed || cached) && !v.querySelector('.sk')) throw err; // es steht noch etwas Brauchbares da, die Meldung reicht
+    v.innerHTML = card('Das hat nicht geklappt', `<p>${esc(errText(err))}</p><button class="btn fill" data-retry>Nochmal versuchen</button>`); shownHtml = ''; return;
+  }
   if (seq !== renderSeq) return; // inzwischen wurde neu gezeichnet -> dieses Ergebnis ist veraltet
   if (S.tab !== 'chat') S.viewCache[key] = html;
-  paint(html, changed && !cached); // war schon der Zwischenstand zu sehen, nur noch still austauschen
+  const painted = paint(html, changed && !cached); // war schon der Zwischenstand zu sehen, nur noch still austauschen
   document.body.classList.toggle('chatmode', S.tab === 'chat');
   if (S.tab === 'chat') {
+    chatShown = painted ? S.chatCache?.[chatScope()] : '';
     markSeen(); markRead(); noPageDrag($('#chatForm')); fitChat(true);
     const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); }
     if (S.chatStale) { S.chatStale = false; refreshChatList().catch(() => {}); } // zwischengespeicherten Verlauf auffrischen
@@ -713,7 +755,7 @@ function matchRow(m) {
   const o = outcome(m), ours = CLUB.test(m.home) || CLUB.test(m.guest);
   const lbl = o && ours ? `<span class="lbl">${o.cls === 'win' ? 'Sieg' : o.cls === 'loss' ? 'Niederlage' : 'Unentschieden'}</span>` : '';
   const c = (n) => (CLUB.test(n) ? 'tci' : '');
-  return `<div class="match"><div class="when">${fmt(parseDate(m.date))}</div>
+  return `<div class="match"><div class="when">${fmt(parseDate(m.date)) || esc(m.date)}</div>
     <div class="teams"><div class="${c(m.home)}"><span class="ha">H</span>${esc(m.home)}</div><div class="${c(m.guest)}"><span class="ha">G</span>${esc(m.guest)}</div></div>
     <div class="score">${o ? `<span class="badge ${ours ? o.cls : ''}">${esc(m.result)}</span>${lbl}` : '<span class="badge open">offen</span>'}
     ${m.report && o ? `<button class="replink" data-report="${esc(m.report)}">Spielbericht</button>` : ''}</div></div>`;
@@ -793,7 +835,7 @@ function standings(g, upto) {
 // Unsere gespielten Begegnungen in Reihenfolge, mit Punktestand und Tabellenplatz danach
 function seasonHistory(g) {
   let pts = 0;
-  return g.matches.filter((m) => isOurs(m) && nums(m.result)).sort((a, b) => parseDate(a.date) - parseDate(b.date)).map((m, i) => {
+  return g.matches.filter((m) => isOurs(m) && nums(m.result) && parseDate(m.date)).sort((a, b) => parseDate(a.date) - parseDate(b.date)).map((m, i) => {
     const r = nums(m.result), home = CLUB.test(m.home), us = home ? r[0] : r[1], them = home ? r[1] : r[0];
     pts += us > them ? 2 : us === them ? 1 : 0;
     const end = parseDate(m.date); end.setHours(23, 59);
@@ -1071,11 +1113,13 @@ window.addEventListener('popstate', () => { if ($('#sheet')) closeSheet(true); }
 function dragToClose(sh) {
   let y0 = null, dy = 0;
   sh.addEventListener('touchstart', (e) => { if (sh.scrollTop > 0 || e.target.closest('input, textarea, select')) return; y0 = e.touches[0].clientY; dy = 0; sh.style.transition = 'none'; }, { passive: true });
-  sh.addEventListener('touchmove', (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 0) sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  const back = () => { y0 = null; dy = 0; sh.style.transition = ''; sh.style.transform = ''; };
+  sh.addEventListener('touchmove', (e) => { if (y0 == null) return; if (sh.scrollTop > 0) return back(); dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 0) sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
   sh.addEventListener('touchend', () => {
     if (y0 == null) return; y0 = null; sh.style.transition = '';
-    if (dy > 110) { sh.style.transform = 'translateY(100%)'; setTimeout(() => closeSheet(), 220); } else sh.style.transform = '';
+    if (dy > 110) { sh.style.transform = 'translateY(100%)'; setTimeout(() => { if (sh.isConnected) closeSheet(); }, 220); } else sh.style.transform = '';
   });
+  sh.addEventListener('touchcancel', back);
 }
 function chatScopes() { return [...(S.me.teams || []).filter((t) => TEAMS[t]), 'alle']; }
 function chatScope() { if (!chatScopes().includes(S.chatTo)) S.chatTo = 'alle'; return S.chatTo; }
@@ -1127,7 +1171,7 @@ async function chatListHtml() {
     prev = m;
     const canDel = mine || S.me.role === 'admin';
     const showAv = !mine && !m.announcement;
-    msgIndex.set(m.id, { body: m.body, canDel, reactions: m.reactions || [] });
+    msgIndex.set(m.id, { body: m.body, mine, canDel, reactions: m.reactions || [] });
     const rx = rxHtml(m.id, m.reactions);
     return sep + `<div class="mrow ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''} ${cont ? 'cont' : ''}${rx ? ' hasrx' : ''}${fresh(k)}">${showAv ? (cont ? '<span class="avgap"></span>' : avatar(m.name, 'sm')) : ''}<div class="msg ${mine ? 'mine' : ''} ${m.announcement ? 'ann' : ''}" data-mid="${m.id}">
       ${(() => { const mi = cont ? '' : `${ctag(m.team)}${m.announcement ? '<b>📢 Ankündigung</b> · ' : ''}${mine && !m.announcement ? '' : esc(m.name)}`; return mi ? `<div class="meta">${mi}</div>` : ''; })()}
@@ -1152,6 +1196,7 @@ function applyReaction(id, emoji) {
   const it = msgIndex.get(id); if (!it) return;
   it.reactions = it.reactions.filter((r) => r.profile_id !== S.me.id);
   if (emoji) it.reactions.push({ profile_id: S.me.id, emoji, name: S.me.name });
+  chatShown = '';
   document.querySelectorAll(`#chatlist .msg[data-mid="${id}"]`).forEach((b) => {
     b.querySelector('.rx')?.remove();
     const h = rxHtml(id, it.reactions); if (h) b.insertAdjacentHTML('beforeend', h);
@@ -1234,15 +1279,22 @@ document.addEventListener('contextmenu', (e) => {
 });
 
 // Nur den Verlauf neu laden (z. B. bei neuen Nachrichten), Position und Schreibfeld bleiben erhalten
+let chatSeq = 0, chatShown = ''; // chatShown = Verlauf, der gerade zu sehen ist
 async function refreshChatList() {
-  const l = $('#chatlist'); if (!l) return;
+  if (!$('#chatlist')) return;
+  const seq = ++chatSeq, html = await chatListHtml();
+  const l = $('#chatlist'); if (!l || S.tab !== 'chat' || seq !== chatSeq) return; // eine neuere Abfrage läuft schon
+  const plain = S.chatCache[chatScope()], waiting = [...l.querySelectorAll('.mrow.pending')];
+  if (plain === chatShown && !waiting.some((r) => r.dataset.sent)) { markSeen(); markRead(); return; } // nichts Neues: nichts anfassen
+  // Nachrichten, die noch unterwegs sind, bleiben stehen (außer sie sind schon im neuen Verlauf)
+  const arrived = chatKeys.filter((k) => k[0] === 'm' && !seenChat.has(k)).map((k) => msgIndex.get(+k.slice(1))).filter((m) => m?.mine).map((m) => m.body);
+  const keep = waiting.filter((r) => { if (r.dataset.sent) return false; const i = arrived.indexOf(r.dataset.body); if (i >= 0) arrived.splice(i, 1); return i < 0; });
   const atBottom = l.scrollHeight - l.scrollTop - l.clientHeight < 80, top = l.scrollTop;
   const open = [...l.querySelectorAll('details[open][data-pid]')].map((d) => d.dataset.pid);
-  const html = await chatListHtml();
-  const l2 = $('#chatlist'); if (!l2 || S.tab !== 'chat') return;
-  l2.innerHTML = html; markSeen(); markRead();
-  open.forEach((id) => l2.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
-  l2.scrollTop = atBottom ? l2.scrollHeight : top;
+  l.innerHTML = html; keep.forEach((r) => { r.classList.remove('new'); l.append(r); });
+  chatShown = plain; markSeen(); markRead();
+  open.forEach((id) => l.querySelectorAll(`details[data-pid="${id}"]`).forEach((d) => { d.open = true; }));
+  l.scrollTop = atBottom ? l.scrollHeight : top;
 }
 
 async function viewChat() {
@@ -1268,8 +1320,12 @@ async function viewChat() {
 async function viewTeam() {
   const seg = `<div class="filter scope"><button class="chip ${S.teamView === 'squad' ? 'on' : ''}" data-teamview="squad">Kader</button><button class="chip ${S.teamView === 'lineup' ? 'on' : ''}" data-teamview="lineup">Aufstellung</button><button class="chip ${S.teamView === 'stats' ? 'on' : ''}" data-teamview="stats">Statistik</button></div>`;
   if (S.teamView === 'stats') return viewPlayerStats(seg);
-  const roster = await S.api.roster(S.team);
-  if (S.teamView === 'squad') {
+  // Beim An- und Abwählen von Spielern reicht der eben geladene Stand (kein Warten aufs Netz)
+  const quick = S.pickOnly && S.luData?.team === S.team; S.pickOnly = false;
+  const team = S.team, lineupTab = S.teamView === 'lineup';
+  const [roster, lineups] = quick ? [S.luData.roster, S.luData.lineups] : await Promise.all([S.api.roster(team), lineupTab ? S.api.lineups(team) : []]);
+  if (lineupTab) S.luData = { team, roster, lineups };
+  if (!lineupTab) {
     const canEdit = hasRight(S.me, 'roster');
     const list = S.squadFilter === 'squad' ? roster.filter((r) => r.in_squad) : roster;
     const season = roster[0]?.season || '';
@@ -1284,14 +1340,14 @@ async function viewTeam() {
   }
   // Aufstellung
   const matches = upcomingMatches();
-  const lineups = await S.api.lineups(S.team);
   const canEdit = hasRight(S.me, 'lineup');
   if (!matches.length) return seg + card('Aufstellung', '<p class="muted">Kein offener Spieltag. Sobald der Spielplan 2027 da ist, kann hier aufgestellt werden.</p>');
   const sel = S.lineupMatch && matches.find((m) => m.date === S.lineupMatch) || matches[0];
   const lu = lineups.find((l) => l.match_date === sel.date);
   const size = CFG.LINEUP_SIZE?.[S.team] || 4;
-  const squad = roster.filter((r) => r.in_squad);
   if (!S.draft || S.draft.date !== sel.date) S.draft = { date: sel.date, players: [...(lu?.players || [])], note: lu?.note || '' };
+  S.draft.players = S.draft.players.filter((id) => roster.some((r) => r.id === id)); // nicht mehr gemeldete Spieler würden unsichtbar mitzählen
+  const squad = roster.filter((r) => r.in_squad || S.draft.players.includes(r.id)); // Aufgestellte bleiben abwählbar, auch ohne Kader-Haken
   const chosen = S.draft.players.map((id) => roster.find((r) => r.id === id)).filter(Boolean).sort((a, b) => a.rank - b.rank);
   const tabs = `<div class="filter sub">${matches.map((m) => `<button class="chip sm ${m.date === sel.date ? 'on' : ''}" data-lmatch="${m.date}">${esc(m.label.slice(0, 6))} ${esc(m.opponent.replace(/^TC |^TSG |^TV /, '').slice(0, 14))}</button>`).join('')}</div>`;
   const headline = `<div class="muted small">${fmt(parseDate(sel.label))}${sel.sample ? ' · Beispiel-Spieltag' : ''}</div><div class="vs">${sel.home ? 'Heim' : 'Auswärts'} gegen <b>${esc(sel.opponent)}</b></div>`;
@@ -1448,9 +1504,10 @@ document.addEventListener('click', async (e) => {
     if (d.tab || go) {
       const t = d.tab || go;
       if (d.scope) S.chatTo = d.scope;
+      const st = $('#sheet') ? history.state : null;
       // Nochmal auf den aktiven Tab tippen: nach oben scrollen (wie bei iOS)
       if (t === S.tab && !d.scope && !go) { window.scrollTo({ top: 0, behavior: 'smooth' }); const l = $('#chatlist'); if (l) l.scrollTop = l.scrollHeight; return; }
-      S.tab = t; store.set('tci-tab', S.tab); history.replaceState(history.state, '', '#' + S.tab); window.scrollTo(0, 0); return render();
+      S.tab = t; store.set('tci-tab', S.tab); history.replaceState(st, '', '#' + S.tab); window.scrollTo(0, 0); return render();
     }
     if (d.liga) { S.ligaView = d.liga; return render(); }
     if (d.filter) { S.gamesFilter = d.filter; return render(); }
@@ -1461,14 +1518,18 @@ document.addEventListener('click', async (e) => {
     if (d.guide) { $('#guide').outerHTML = installGuide(d.guide); return; }
     if ('howto' in d) { showSheet(`<h3 class="sheet-title">App auf den Home-Bildschirm</h3>${installGuide(IOS ? 'ios' : 'android')}<button class="btn" data-closesheet>Fertig</button>`); return; }
     if ('installnow' in d) { if (installEvt) { installEvt.prompt(); const c = await installEvt.userChoice; installEvt = null; if (c.outcome === 'accepted') { closeSheet(); toast('App wird installiert'); } } return; }
-    if (d.resend) { b.disabled = true; await S.api.resendSignup(d.resend); toast('Mail ist nochmal unterwegs'); return; }
+    if (d.resend) { b.disabled = true; try { await S.api.resendSignup(d.resend); } catch (err) { b.disabled = false; throw err; } toast('Mail ist nochmal unterwegs'); return; }
     if (d.vote) {
       buzz(d.answer === 'Ja' ? [10, 40, 18] : 10);
       if (d.answer === 'Ja') confetti(b);
       // Sofort sichtbar machen, gespeichert wird im Hintergrund
       b.closest('.vote')?.querySelectorAll('.vbtn').forEach((x) => x.classList.toggle('on', x === b));
-      S.votedNow.add(+d.vote);
-      await S.api.vote(+d.vote, d.answer); toast(d.answer === 'Ja' ? 'Super, du bist dabei!' : 'Danke, gespeichert');
+      const again = S.votedNow.has(+d.vote); S.votedNow.add(+d.vote); shownHtml = chatShown = '';
+      try { await S.api.vote(+d.vote, d.answer); } catch (err) { // nicht gespeichert: Auswahl zurücknehmen
+        if (!again) S.votedNow.delete(+d.vote);
+        (S.tab === 'chat' ? refreshChatList() : render()).catch(() => {}); throw err;
+      }
+      toast(d.answer === 'Ja' ? 'Super, du bist dabei!' : 'Danke, gespeichert');
       if (S.tab === 'chat') await refreshChatList(); else await render();
       document.querySelectorAll(`[data-vote="${d.vote}"][data-answer="${d.answer}"]`).forEach((x) => x.classList.add('pulse')); return;
     }
@@ -1506,6 +1567,7 @@ document.addEventListener('click', async (e) => {
     }
     if ('logout' in d) return S.api.signOut();
     if ('recheck' in d) return location.reload();
+    if ('retry' in d) return await render();
     if (d.newpoll) { toggleChanMenu(false); S.chatDraft = $('#chatInput')?.value || ''; showSheet(pollFormHtml()); return; }
     if (d.chatto) { toggleChanMenu(false); S.chatDraft = $('#chatInput')?.value || ''; if (d.chatto === S.chatTo) return; S.chatTo = d.chatto; buzz(6); await render(); return; }
     if (d.report) { buzz(6); return openReport(d.report); }
@@ -1536,13 +1598,17 @@ document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
   try {
     if (t.id === 'demoUser') { S.api.switchUser(t.value); return location.reload(); } // neu starten, damit Freischaltung/Rechte wie echt greifen
-    if (d.squadid) { await S.api.setSquad(+d.squadid, t.checked); return render(); }
+    if (d.squadid) {
+      // Mehrere Haken schnell hintereinander: erst neu zeichnen, wenn alle gespeichert sind (sonst springen sie kurz zurück)
+      S.saving = (S.saving || 0) + 1;
+      try { await S.api.setSquad(+d.squadid, t.checked); } finally { S.saving--; }
+      return S.saving ? undefined : await render();
+    }
     if (d.pick) {
       const id = +d.pick, size = CFG.LINEUP_SIZE?.[S.team] || 4;
-      S.draft.note = $('#luNote')?.value || S.draft.note;
       if (t.checked && S.draft.players.length >= size) { t.checked = false; return toast(`Maximal ${size} Spieler`); }
       S.draft.players = t.checked ? [...S.draft.players, id] : S.draft.players.filter((x) => x !== id);
-      return render();
+      S.pickOnly = true; return await render();
     }
     if ('trainpoll' in d) { await S.api.setTrainingPoll(t.checked); toast(t.checked ? 'Trainings-Umfrage ist an' : 'Trainings-Umfrage pausiert'); return render(); }
     if (d.role) { await S.api.updateProfile(d.role, { role: t.value }); toast('Rolle geändert'); return render(); }
@@ -1553,10 +1619,10 @@ document.addEventListener('change', async (e) => {
       if (d.uteam === S.me.id) { S.me = await S.api.session(); render(); } return;
     }
     if (d.right) { await S.api.updateProfile(d.right, { [t.value]: t.checked }); toast('Recht ' + (t.checked ? 'vergeben' : 'entzogen')); return; }
-  } catch (err) { toast(errText(err)); render(); }
+  } catch (err) { toast(errText(err)); shownHtml = ''; render().catch(() => {}); } // Haken steht sonst falsch, obwohl nichts gespeichert ist
 });
 
-document.addEventListener('input', (e) => { if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'luNote' && S.draft) S.draft.note = e.target.value; if (e.target.id === 'chatInput') { S.chatDraft = e.target.value; growInput(); } });
 function growInput() {
   const t = $('#chatInput'); if (!t) return;
   const h = t.offsetHeight; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 130) + 'px';
@@ -1589,10 +1655,17 @@ document.addEventListener('submit', async (e) => {
       // Nachricht sofort anzeigen (wie WhatsApp), gespeichert wird im Hintergrund
       S.chatDraft = ''; inp.value = ''; growInput();
       const l = $('#chatlist'); l?.querySelector('.chatempty')?.remove();
-      l?.insertAdjacentHTML('beforeend', `<div class="mrow mine new pending ${ann ? 'ann' : ''}"><div class="msg mine ${ann ? 'ann' : ''}">${ann ? '<div class="meta"><b>📢 Ankündigung</b></div>' : ''}<div class="body">${esc(body)}<span class="tm">${hm(new Date())} ·</span></div></div></div>`);
+      const row = document.createElement('div');
+      row.innerHTML = `<div class="mrow mine new pending ${ann ? 'ann' : ''}"><div class="msg mine ${ann ? 'ann' : ''}">${ann ? '<div class="meta"><b>📢 Ankündigung</b></div>' : ''}<div class="body">${esc(body)}<span class="tm">${hm(new Date())} ·</span></div></div></div>`;
+      const wait = row.firstElementChild; wait.dataset.body = body; l?.append(wait);
       if (l) l.scrollTop = l.scrollHeight;
-      try { await S.api.send(chatScope(), body, ann); }
-      catch (err) { l?.querySelector('.mrow.pending:last-child')?.remove(); S.chatDraft = inp.value = body; growInput(); throw err; }
+      try { await S.api.send(chatScope(), body, ann); wait.dataset.sent = 1; }
+      catch (err) {
+        // Text zurück ins Schreibfeld, ohne zu überschreiben, was inzwischen getippt wurde
+        wait.remove(); S.chatDraft = [body, S.chatDraft].filter(Boolean).join('\n');
+        const i = $('#chatInput'); if (i) { i.value = S.chatDraft; growInput(); }
+        throw err;
+      }
       if (ann) { S.ann = false; const a = $('#annBox'); if (a) a.checked = false; chatStat(); toast('Ankündigung gesendet, alle bekommen eine Push-Nachricht'); }
       buzz(6);
       await refreshChatList(); const l2 = $('#chatlist'); if (l2) l2.scrollTop = l2.scrollHeight;
@@ -1642,7 +1715,7 @@ function onScroll() {
 window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 measureHeader();
 
-window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (S.me?.approved && t && t !== S.tab) { S.tab = t; render(); } });
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (S.me?.approved && t && t !== S.tab) { closeSheet(true); S.tab = t; render().catch((err) => toast(errText(err))); } });
 
 // Zurück aus dem Hintergrund oder wieder online: Tabelle, Chat und die sichtbare Seite frisch laden.
 // (Das Handy trennt die Live-Verbindung im Hintergrund, verpasste Nachrichten kommen sonst nicht nach.)
@@ -1694,7 +1767,7 @@ function watchReturn() {
   }
   if (!S.me) {
     document.body.classList.add('nologin'); $('#view').innerHTML = viewLogin(AUTH_HASH ? 'login' : undefined);
-    if (AUTH_ERR) toast(/expired|invalid/i.test(AUTH_ERR) ? 'Der Link ist abgelaufen. Bitte melde dich mit E-Mail und Passwort an.' : AUTH_ERR);
+    if (AUTH_ERR) toast('Der Link ist abgelaufen oder ungültig. Bitte melde dich mit E-Mail und Passwort an.');
     return;
   }
   if (AUTH_HASH && AUTH_TYPE !== 'recovery') setTimeout(welcomeSheet, 400);
@@ -1717,7 +1790,7 @@ function watchReturn() {
       else if (S.tab === 'home' && !document.activeElement?.matches('input, textarea, select')) render().catch(() => {});
     }, 250);
   });
-  await render();
+  await render().catch((err) => toast(errText(err)));
   watchReturn();
   // Chat, Start und Team im Hintergrund vorladen, damit sie beim ersten Öffnen sofort da sind
   setTimeout(() => { if (S.tab !== 'chat') chatListHtml().catch(() => {}); prefetchViews(); }, 1200);
@@ -1732,8 +1805,13 @@ function watchReturn() {
     navigator.serviceWorker.addEventListener('message', (e) => { const h = e.data?.go && new URL(e.data.go).hash; if (h && h !== location.hash) location.hash = h; });
     // Neue Version aktiv -> einmal neu laden
     let reloaded = false; const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && hadController) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true;
+      // Nicht mitten im Tippen oder Aufstellen neu laden, sondern beim nächsten Verlassen der App
+      const busyNow = () => !!S.chatDraft || !!$('#sheet') || document.activeElement?.matches('input, textarea, select') || (S.tab === 'team' && S.teamView === 'lineup' && hasRight(S.me, 'lineup'));
+      if (!busyNow()) return location.reload();
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !S.chatDraft) location.reload(); });
+    });
   }
 })();
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSheet(); const m = document.querySelector('#chanMenu'); if (m) m.hidden = true; } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeRxMenu(); closeSheet(); const m = document.querySelector('#chanMenu'); if (m) m.hidden = true; } });

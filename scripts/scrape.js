@@ -11,13 +11,14 @@ const fs = require('fs');
 const path = require('path');
 const { parseHTML } = require('linkedom');
 const { parseGroupPage, parseClubTeams, parseClubPools } = require('./parse');
+const { pickGroups } = require('./groups');
 
 const config = require('./config.json');
 const OUT = path.join(__dirname, '..', 'app', 'data.json');
 const UA = 'TCI-Mannschafts-App (privat, 3x taeglich)';
 
 async function getDoc(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`${res.status} bei ${url}`);
   const html = await res.text();
   return parseHTML(html).document;
@@ -26,7 +27,7 @@ async function getDoc(url) {
 async function main() {
   const previous = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : { teams: {} };
   const clubUrl = `${config.base}clubTeams?club=${config.club}`;
-  let clubTeams = [];
+  let clubTeams = [], failed = false;
   try {
     clubTeams = parseClubTeams(await getDoc(clubUrl), config.base);
   } catch (e) {
@@ -36,26 +37,28 @@ async function main() {
   const data = { updated: new Date().toISOString(), source: clubUrl, teams: {} };
 
   for (const t of config.teams) {
-    const re = new RegExp(t.match);
-    const current = clubTeams.filter((c) => re.test(c.team)).map((c) => c.groupUrl);
-    const groups = current.length ? current : t.fallbackGroups;
-    const entry = { name: t.name, status: current.length ? 'aktuell' : 'letzte Saison', groups: [] };
+    const { groups, status } = pickGroups(t, clubTeams, previous.teams?.[t.id]);
+    const entry = { name: t.name, status, groups: [] };
 
     for (const url of groups) {
       try {
         const g = parseGroupPage(await getDoc(url), url);
+        if (!g.table.length && !g.matches.length) throw new Error('Gruppenseite ohne Tabelle und Spielplan');
         entry.groups.push({ url, ...g });
       } catch (e) {
         console.warn(`${t.name}: ${e.message}`);
+        failed = true;
         const old = previous.teams?.[t.id]?.groups?.find((x) => x.url === url);
         if (old) entry.groups.push({ ...old, stale: true });
       }
     }
-    if (!groups.length) entry.status = 'noch keine Gruppe';
     data.teams[t.id] = entry;
     console.log(`${t.name}: ${entry.status}, ${entry.groups.length} Gruppe(n)`);
   }
 
+  if (!clubTeams.length) failed = true;
+  // War nuLiga nicht erreichbar, bleibt der alte Zeitstempel stehen: Der nächste Startversuch holt den Abruf dann nach
+  if (failed && previous.updated) data.updated = previous.updated;
   fs.writeFileSync(OUT, JSON.stringify(data, null, 2));
   await syncRoster();
 }

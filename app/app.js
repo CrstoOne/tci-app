@@ -357,6 +357,12 @@ const S = {
   ligaView: 'table', teamView: 'squad', chatTo: null, gamesFilter: 'tci', squadFilter: 'squad',
   lineupMatch: null, draft: null, chatDraft: '', toast: '', ann: false, votedNow: new Set(), viewCache: {},
 };
+// Push zur Aufstellung: #aufstellung ist kein eigener Bereich, sondern ein Reiter unter Team
+function openHash(t) {
+  if (t !== 'aufstellung') return t;
+  S.teamView = 'lineup'; history.replaceState(history.state, '', '#team'); return 'team';
+}
+S.tab = openHash(S.tab);
 const TABS = ['home', 'liga', 'chat', 'team', 'admin', 'me'];
 const validTab = (t) => (TABS.includes(t) && (t !== 'admin' || S.me?.role === 'admin') ? t : 'home');
 // Verständliche Fehlermeldungen statt technischer Texte
@@ -1733,7 +1739,7 @@ function onScroll() {
 window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 measureHeader();
 
-window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (S.me?.approved && t && t !== S.tab) { closeSheet(true); S.tab = t; render().catch((err) => toast(errText(err))); } });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1), t = S.me?.approved ? openHash(h) : h; if (S.me?.approved && t && (t !== S.tab || t !== h)) { closeSheet(true); S.tab = t; render().catch((err) => toast(errText(err))); } });
 
 // Zurück aus dem Hintergrund oder wieder online: Tabelle, Chat und die sichtbare Seite frisch laden.
 // (Das Handy trennt die Live-Verbindung im Hintergrund, verpasste Nachrichten kommen sonst nicht nach.)

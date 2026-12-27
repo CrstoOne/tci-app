@@ -17,7 +17,9 @@ Deno.serve(async (req) => {
   const { data: me } = await admin.from("profiles").select("role, approved").eq("id", who.user.id).maybeSingle();
   if (me?.role !== "admin" || !me?.approved) return Response.json({ error: "nur für Admins" }, { status: 403, headers: cors });
 
-  const { user_id } = await req.json();
+  // Nur echte Nutzer-IDs: der Wert wird Teil einer Adresse, die mit Vollzugriff aufgerufen wird
+  const { user_id } = (await req.json().catch(() => null)) ?? {};
+  if (typeof user_id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user_id)) return Response.json({ error: "ungültige Nutzer-ID" }, { status: 400, headers: cors });
   // gut lesbares vorläufiges Passwort, z. B. "tci-4827-kbm"
   const digits = crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000;
   const letters = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => "abcdefghkmnpqrstuvwxyz"[b % 22]).join("");

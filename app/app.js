@@ -475,8 +475,10 @@ let renderSeq = 0, shownHtml = '';
 const viewKey = (tab) => JSON.stringify([tab, S.team, S.ligaView, S.gamesFilter, S.teamView, S.squadFilter, S.lineupMatch, S.me?.id]);
 // Start und Team im Hintergrund vorbereiten, damit der erste Wechsel dorthin sofort da ist
 function prefetchViews() {
-  if (S.tab !== 'home') viewHome().then((h) => { S.viewCache[viewKey('home')] = h; }).catch(() => {});
-  if (S.tab !== 'team' && S.teamView === 'squad') viewTeam().then((h) => { S.viewCache[viewKey('team')] = h; }).catch(() => {});
+  const home = viewKey('home'), team = viewKey('team');
+  const keep = (key, tab) => (h) => { if (viewKey(tab) === key) S.viewCache[key] = h; }; // inzwischen gewechselt: verwerfen
+  if (S.tab !== 'home') viewHome().then(keep(home, 'home')).catch(() => {});
+  if (S.tab !== 'team' && S.teamView === 'squad') viewTeam().then(keep(team, 'team')).catch(() => {});
 }
 async function render() {
   const seq = ++renderSeq;
@@ -849,15 +851,15 @@ function seasonHistory(g) {
 
 // Spielberichte der Gruppe (alle Begegnungen), einmal pro Mannschaft geladen
 async function groupReports() {
-  const g = group(); if (!g) return [];
+  const g = group(), team = S.team; if (!g) return []; // Mannschaft merken: sie kann während des Ladens wechseln
   S.repCache ||= {};
-  const c = S.repCache[S.team];
+  const c = S.repCache[team];
   if (c && Date.now() - c.t < 10 * 60e3) return c.list;
-  let rows = [];
-  try { rows = await S.api.reports(S.team); } catch (e) { /* offline */ }
+  let rows = [], loaded = true;
+  try { rows = await S.api.reports(team); } catch { loaded = false; }
   const byId = new Map(rows.map((r) => [r.meeting_id, r.report]));
   const list = g.matches.filter((m) => m.report && nums(m.result)).map((m) => ({ m, rep: byId.get(meetingId(m.report)) })).filter((x) => x.rep);
-  S.repCache[S.team] = { t: Date.now(), list };
+  if (loaded) S.repCache[team] = { t: Date.now(), list };
   return list;
 }
 // Alle Einzel/Doppel einer Mannschaft aus ihrer Sicht (us = ihre Spieler, sets = ihre Sätze zuerst)
@@ -1056,9 +1058,10 @@ async function openOpponent(team) {
     <h4 class="st-h">Gegen uns</h4>${h2h.length ? h2h.map(matchRow).join('') : '<p class="muted small">In dieser Saison noch kein Duell.</p>'}
     <div id="oppPlayers"></div>
     <h4 class="st-h">Ihre Spiele</h4>${played.filter((m) => !isOurs(m)).map(matchRow).join('') || '<p class="muted small">Noch keine anderen Spiele.</p>'}</div>`);
+  const box = $('#oppPlayers'); // nur dieses Blatt füllen, nicht ein inzwischen geöffnetes anderes
   const games = teamGames(await groupReports(), (n) => n === team);
   const ps = playerStats(games).filter((p) => p.lk.length);
-  const box = $('#oppPlayers'); if (!box || !ps.length) return;
+  if (!box.isConnected || !ps.length) return;
   const top = ps.map((p) => ({ ...p, best: Math.min(...p.lk.map((x) => x.lk)) })).sort((a, b) => a.best - b.best).slice(0, 6);
   box.innerHTML = `<h4 class="st-h">Ihre stärksten Spieler</h4><div class="muted small" style="margin-bottom:6px">Nach bester LK in dieser Saison, mit Bilanz im Einzel.</div>` +
     top.map((p) => `<div class="pair"><span>${esc(fullName(p.name))} <em class="muted">LK ${lkFmt(p.best)}</em></span><b>${p.e[0]}:${p.e[1]}</b></div>`).join('');
@@ -1070,9 +1073,10 @@ async function openReport(url) {
   const id = new URL(url).searchParams.get('meeting');
   showSheet(`<div class="rep-head"><div class="rep-teams"><span class="${CLUB.test(m.home) ? 'tci' : ''}">${esc(m.home)}</span><b class="rep-score">${esc(m.result)}</b><span class="${CLUB.test(m.guest) ? 'tci' : ''}">${esc(m.guest)}</span></div>
     <div class="muted small">${fmt(parseDate(m.date))}</div></div><div id="repBody"><div class="sk"><i></i><i></i></div><div class="sk"><i></i><i></i><i></i></div></div>`);
+  const body = $('#repBody'); // nur dieses Blatt füllen, nicht ein inzwischen geöffnetes anderes
   let rep = null;
-  try { rep = await S.api.report(id, m); } catch (e) { /* offline */ }
-  const body = $('#repBody'); if (!body) return;
+  try { rep = await S.api.report(id, m); } catch { /* offline */ }
+  if (!body.isConnected) return;
   if (!rep) { body.innerHTML = `<p class="muted">Der Spielbericht ist noch nicht geladen. Er wird 3x täglich von nuLiga geholt.</p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Auf nuLiga ansehen</a>`; return; }
   const names = (ps) => ps.map((p) => `<span>${esc(p.name.replace(/^(.+), (.+)$/, '$2 $1'))}${p.lk ? ` <em>LK ${esc(p.lk)}</em>` : ''}</span>`).join('');
   const block = (kind) => {

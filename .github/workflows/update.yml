@@ -1,16 +1,12 @@
-name: nuLiga-Daten aktualisieren
+name: App veröffentlichen
 
 on:
-  schedule:
-    # GitHub startet geplante Läufe oft verspätet oder gar nicht. Darum viele Startversuche;
-    # unten wird nur abgerufen, wenn seit 5, 12 oder 18 Uhr (deutscher Zeit) noch kein Abruf lief.
-    - cron: "7,37 * * * *"
   workflow_dispatch: {}
   push:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -27,71 +23,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ist ein Abruf fällig? (5, 12, 18 Uhr Europe/Berlin, auch verspätet)
-        id: gate
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          node scripts/due.js >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-node@v4
-        if: steps.gate.outputs.run == 'true'
         with:
           node-version: 22
 
       - name: Pakete installieren und Tests
-        if: steps.gate.outputs.run == 'true'
         run: |
           npm ci --no-audit --no-fund
           npm test
 
-      - name: Daten von nuLiga holen
-        if: steps.gate.outputs.run == 'true'
-        env: # erst hier: fremde Pakete sehen den Schlüssel beim Installieren nicht
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: npm run scrape
-
-      - name: data.json speichern
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          git config user.name "tci-bot"
-          git config user.email "tci-bot@users.noreply.github.com"
-          git add app/data.json
-          git diff --cached --quiet || git commit -m "Daten aktualisiert $(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M')"
-          git push || true
-
       - uses: actions/configure-pages@v5
-        if: steps.gate.outputs.run == 'true'
 
       - uses: actions/upload-pages-artifact@v3
-        if: steps.gate.outputs.run == 'true'
         with:
           path: app
 
       # GitHub meldet direkt nach dem Hochladen manchmal "artifact not found".
       # Darum kurz warten und bei Bedarf bis zu zweimal neu versuchen, statt Fehler-Mails zu schicken.
       - name: Kurz warten
-        if: steps.gate.outputs.run == 'true'
         run: sleep 15
 
       - id: deploy1
-        if: steps.gate.outputs.run == 'true'
         continue-on-error: true
         uses: actions/deploy-pages@v4
 
       - name: Warten vor 2. Versuch
-        if: steps.gate.outputs.run == 'true' && steps.deploy1.outcome == 'failure'
+        if: steps.deploy1.outcome == 'failure'
         run: sleep 45
 
       - id: deploy2
-        if: steps.gate.outputs.run == 'true' && steps.deploy1.outcome == 'failure'
+        if: steps.deploy1.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
 
       - name: Warten vor 3. Versuch
-        if: steps.gate.outputs.run == 'true' && steps.deploy2.outcome == 'failure'
+        if: steps.deploy2.outcome == 'failure'
         run: sleep 90
 
       - id: deploy
-        if: steps.gate.outputs.run == 'true' && steps.deploy2.outcome == 'failure'
+        if: steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v4

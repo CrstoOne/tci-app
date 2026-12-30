@@ -2,7 +2,7 @@
 -- Einspielen in ein leeres Projekt (SQL-Editor), danach die Edge Functions aus supabase/functions ausliefern.
 -- Enthält alle Änderungen aus supabase/migrations. Ausgeführt werden muss davon nichts mehr.
 -- Enthält keine Nutzerdaten und keine Schlüssel. Für ein anderes Projekt die Adresse
--- "syrvjqcovapokaslhubo" ersetzen (settings unten, sync_roster, sync_reports).
+-- "syrvjqcovapokaslhubo" ersetzen (settings unten, sync_roster, sync_reports, sync_league).
 -- Bei Änderungen an der Datenbank: Migration ablegen und diese Datei mitziehen.
 
 create extension if not exists pg_cron;
@@ -803,3 +803,29 @@ select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'push
 select cron.schedule('training-poll', '0 9 * * 4', $$select public.weekly_training_poll()$$);
 select cron.schedule('sync-roster', '30 6 * * *', $$select public.sync_roster()$$);
 select cron.schedule('sync-reports', '20 5-21/2 * * *', $$select public.sync_reports()$$);
+
+-- ---------- Tabelle und Spielplan aus nuLiga ----------
+create table public.league (
+  id int primary key default 1 check (id = 1),
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.league enable row level security;
+create policy "Tabelle und Spielplan lesen" on public.league for select using (true);
+revoke all on public.league from public, anon, authenticated;
+grant select on public.league to anon, authenticated;
+grant all on public.league to service_role;
+
+create function public.sync_league() returns void
+language plpgsql security definer set search_path = public as $$
+declare k text := (select decrypted_secret from vault.decrypted_secrets where name = 'push_secret');
+begin
+  perform net.http_post(url := 'https://syrvjqcovapokaslhubo.supabase.co/functions/v1/sync-league',
+    headers := jsonb_build_object('Content-Type','application/json','x-push-secret',k),
+    body := '{}'::jsonb, timeout_milliseconds := 90000);
+end $$;
+revoke all on function public.sync_league() from public, anon, authenticated;
+grant execute on function public.sync_league() to service_role;
+
+-- UTC: 5:10, 11:10 und 17:10 Uhr im Winter, eine Stunde später im Sommer
+select cron.schedule('sync-league', '10 4,10,16 * * *', $$select public.sync_league()$$);

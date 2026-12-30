@@ -1,7 +1,7 @@
 // Parser für nuLiga-Seiten (Badischer Tennisverband).
 // Genutzt von der Edge Function und vom Selbsttest (npm test).
 
-const clean = (s) => (s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
 // Gruppenseite: Tabelle + Spielplan
 export function parseGroupPage(doc, baseUrl) {

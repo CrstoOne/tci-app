@@ -1,11 +1,10 @@
 // Supabase Edge Function: liest die nuLiga-Spielberichte (Einzel/Doppel mit Spielern und Sätzen)
 // aller gespielten Begegnungen in den Gruppen der Herren 30/40 und speichert sie in "match_reports".
 // Nur angemeldete Mitglieder können sie lesen (Spielernamen bleiben hinter dem Login).
-// Liste der Begegnungen kommt aus der öffentlichen data.json der App (GitHub Pages).
+// Die Liste der Begegnungen kommt aus der Tabelle "league" (gefüllt von sync-league).
 import { parseHTML } from "npm:linkedom@0.18.5";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const DATA_URL = "https://crstoone.github.io/tci-app/data.json";
 const MAX_PER_RUN = 40; // nuLiga schonen
 const UA = "TCI-Mannschafts-App (privat)";
 const clean = (s: string | null | undefined) => (s || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
@@ -55,7 +54,8 @@ Deno.serve(async (req) => {
   const { data: ok } = await db.rpc("check_push_secret", { s: secret });
   if (!secret || ok !== true) return new Response("forbidden", { status: 403 });
 
-  const data = await fetch(DATA_URL, { headers: { "Cache-Control": "no-cache" } }).then((r) => r.json());
+  const { data: row } = await db.from("league").select("data").eq("id", 1).maybeSingle();
+  const data = row?.data ?? {};
   const wanted: { id: string; team: string; url: string; m: any }[] = [];
   for (const [team, t] of Object.entries<any>(data.teams ?? {})) {
     for (const g of t.groups ?? []) for (const m of g.matches ?? []) {

@@ -170,6 +170,7 @@ function liveApi() {
   }
   return {
     demo: false,
+    async league() { return ok(await sb.from('league').select('data').eq('id', 1).maybeSingle())?.data; },
     async session() {
       const { data, error } = await sb.auth.getSession();
       if (!data.session && error && isNetErr(error)) throw error; // kein Netz ist nicht dasselbe wie abgemeldet
@@ -383,6 +384,16 @@ async function loadJSON(name, seedId) {
   try { const r = await fetch(name + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout?.(8000) }); if (r.ok) return await r.json(); } catch {}
   try { const c = await caches.match(new URL(name, location.href).href); if (c) return await c.json(); } catch {} // Netz zu langsam: letzter Stand
   return null;
+}
+// Tabelle und Spielplan: frisch aus der Datenbank, sonst der zuletzt geladene Stand. data.json ist nur die Reserve.
+async function loadLeague() {
+  const file = loadJSON('data.json', 'seed-data');
+  if (S.api.demo) return file;
+  const kept = store.get('tci-league', null);
+  const live = S.api.league().then((d) => { if (d) store.set('tci-league', d); return d; }).catch(() => null);
+  const wait = new Promise((go) => setTimeout(go, kept ? 3000 : 8000)); // schlechter Empfang hält den Start nicht auf
+  const all = [await file, await Promise.race([live, wait]) || kept].filter(Boolean);
+  return all.sort((a, b) => (a.updated < b.updated ? 1 : -1))[0] || null;
 }
 function parseDate(s) {
   const m = /(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/.exec(s || '');
@@ -1803,7 +1814,7 @@ async function refreshAll() {
   refreshing = true;
   try {
     if (S.offline && navigator.onLine) { const me = await S.api.session(); if (!me) return location.reload(); S.me = me; }
-    const d = await loadJSON('data.json', 'seed-data');
+    const d = await loadLeague();
     if (d && d.updated !== S.data?.updated) { S.data = d; S.repCache = {}; S.viewCache = {}; }
     if (S.tab === 'chat') await refreshChatList();
     else {
@@ -1835,7 +1846,7 @@ function watchReturn() {
       await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/supabase-2.45.4.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
     }
     S.api = LIVE ? withOffline(liveApi()) : demoApi();
-    [S.data, S.me] = await Promise.all([loadJSON('data.json', 'seed-data'), S.api.session()]);
+    [S.data, S.me] = await Promise.all([loadLeague(), S.api.session()]);
   } catch (err) {
     // Kein Netz o. Ä.: verständlich melden statt endlos Platzhalter zu zeigen
     document.body.classList.add('nologin');

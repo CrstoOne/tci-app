@@ -1,10 +1,10 @@
 // Parser für nuLiga-Seiten (Badischer Tennisverband).
-// Läuft im Browser (DOMParser) und in Node (linkedom) mit derselben Logik.
+// Genutzt von der Edge Function und vom Selbsttest (npm test).
 
-const clean = (s) => (s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
 // Gruppenseite: Tabelle + Spielplan
-function parseGroupPage(doc, baseUrl) {
+export function parseGroupPage(doc, baseUrl) {
   const content = doc.querySelector('#content') || doc.body;
   const h1 = content.querySelector('h1');
   const titleLines = h1 ? h1.innerHTML.split(/<br\s*\/?>/i).map((x) => clean(x.replace(/<[^>]+>/g, ''))).filter(Boolean) : [];
@@ -60,7 +60,7 @@ function parseGroupPage(doc, baseUrl) {
 }
 
 // Vereinsseite "Mannschaften": aktuelle Gruppen der Mannschaften finden
-function parseClubTeams(doc, baseUrl) {
+export function parseClubTeams(doc, baseUrl) {
   const content = doc.querySelector('#content') || doc.body;
   const out = [];
   for (const tr of content.querySelectorAll('table.result-set tr')) {
@@ -77,30 +77,15 @@ function parseClubTeams(doc, baseUrl) {
   return out;
 }
 
-// Namentliche Mannschaftsmeldung (clubPools): Spieler mit Rang, LK, ID, Jahrgang, MF
-function parseClubPools(doc) {
-  const content = doc.querySelector('#content') || doc.body;
-  const table = content.querySelector('table.result-set');
-  if (!table) return [];
-  const out = [];
-  for (const tr of [...table.querySelectorAll('tr')].slice(1)) {
-    const cells = [...tr.querySelectorAll('td')];
-    if (cells.length < 4) continue;
-    const a = cells[3].querySelector('a');
-    const name = clean(a ? a.textContent : cells[3].textContent).replace(/\s*\(\d{4}\)$/, '');
-    const year = /\((\d{4})\)/.exec(cells[3].textContent);
-    const id = clean(cells[2].textContent);
-    if (!name || !id) continue;
-    out.push({
-      rank: parseInt(clean(cells[0].textContent), 10) || null,
-      lk: clean(cells[1].textContent).replace(/^LK/, ''),
-      nuliga_id: id,
-      name,
-      birth_year: year ? +year[1] : null,
-      is_captain_nuliga: cells.slice(4).some((c) => clean(c.textContent) === 'MF'),
-    });
-  }
-  return out;
+// Welche Gruppen gehören zur Mannschaft?
+//  1. Die aktuellen Gruppen von der Vereinsseite.
+//  2. Sonst die Gruppen vom letzten Abruf: Seite nicht lesbar (sonst zeigt die App mitten in der Saison
+//     plötzlich wieder die alte) oder Saison vorbei und die neue Gruppe noch nicht da.
+//  3. Sonst die letzte bekannte Gruppe aus index.ts.
+export function pickGroups(team, clubTeams, previous) {
+  const re = new RegExp(team.match);
+  const current = clubTeams.filter((c) => re.test(c.team)).map((c) => c.groupUrl);
+  if (current.length) return { groups: current, status: 'aktuell' };
+  if (previous?.groups?.length) return { groups: previous.groups.map((g) => g.url), status: clubTeams.length ? 'letzte Saison' : previous.status };
+  return { groups: team.fallbackGroups, status: team.fallbackGroups.length ? 'letzte Saison' : 'noch keine Gruppe' };
 }
-
-if (typeof module !== 'undefined') module.exports = { parseGroupPage, parseClubTeams, parseClubPools, clean };
